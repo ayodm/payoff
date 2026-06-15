@@ -11,4 +11,5 @@ pub mod paths;
 pub mod report;
 pub mod serve;
 pub mod storage;
+pub mod suggest;
 pub mod transcript;

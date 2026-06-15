@@ -61,6 +61,15 @@ enum Command {
         #[arg(long, default_value_t = 7878)]
         port: u16,
     },
+    /// Emit ranked CLAUDE.md rules from repeated waste patterns.
+    Suggest {
+        /// Time window (e.g. `7d`, `30d`, `24h`).
+        #[arg(long, default_value = "30d")]
+        since: String,
+        /// Restrict to sessions from this project name.
+        #[arg(long)]
+        project: Option<String>,
+    },
     /// Remove our hooks from settings.json. Leaves the data directory alone.
     Uninstall,
     /// Roll closed sessions older than the retention window into archive.jsonl.
@@ -104,6 +113,9 @@ pub fn run() -> Result<()> {
                 stdout,
                 no_open,
             )
+        }
+        Command::Suggest { since, project } => {
+            crate::suggest::run(&since, project.as_deref())
         }
         Command::Serve { port } => crate::serve::run(port),
         Command::Uninstall => crate::install::uninstall(),

@@ -71,8 +71,14 @@ fn handle(req: Request) -> Result<()> {
             };
             respond_html(req, &driver_fragment(&cfg, &type_slug, &key)?)
         }
-        "/about" => respond_html(req, &standalone_page("About payoff", &crate::html_report::render_about())),
-        "/help" => respond_html(req, &standalone_page("Help — payoff", &crate::html_report::render_help())),
+        "/about" => respond_html(
+            req,
+            &standalone_page("About payoff", &crate::html_report::render_about()),
+        ),
+        "/help" => respond_html(
+            req,
+            &standalone_page("Help — payoff", &crate::html_report::render_help()),
+        ),
         "/healthz" => respond(req, 200, "ok"),
         _ => respond(req, 404, "not found"),
     }

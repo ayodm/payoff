@@ -501,7 +501,10 @@ mod tests {
         let outcome = score(&s).unwrap();
         match outcome {
             RetentionOutcome::Scored(r) => {
-                assert!((r - 1.0).abs() < 1e-6, "merge commit: expected full retention, got {r}")
+                assert!(
+                    (r - 1.0).abs() < 1e-6,
+                    "merge commit: expected full retention, got {r}"
+                )
             }
             other => panic!("expected Scored, got {other:?}"),
         }

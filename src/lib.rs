@@ -7,6 +7,7 @@ pub mod hooks;
 pub mod hotfiles;
 pub mod html_report;
 pub mod install;
+pub mod live;
 pub mod model;
 pub mod paths;
 pub mod report;

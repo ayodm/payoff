@@ -19,7 +19,15 @@ enum Command {
     /// Patch ~/.claude/settings.json with SessionStart + SessionEnd hooks.
     Install,
     /// Show installation state and how many sessions are captured.
-    Status,
+    Status {
+        /// Show a live view of the current (or most recent) session: files
+        /// edited so far, tool-pattern signals, cost, and hot-file history.
+        #[arg(long)]
+        live: bool,
+        /// Session ID to inspect (default: auto-detect the active session).
+        #[arg(long)]
+        session: Option<String>,
+    },
     /// Hook entry point — Claude Code invokes this with stdin JSON.
     Hook {
         /// Which hook event fired.
@@ -86,7 +94,13 @@ pub fn run() -> Result<()> {
     let cli = Cli::parse();
     match cli.command {
         Command::Install => crate::install::install(),
-        Command::Status => crate::install::status(),
+        Command::Status { live, session } => {
+            if live {
+                crate::live::run(session.as_deref())
+            } else {
+                crate::install::status()
+            }
+        }
         Command::Hook { event } => crate::hooks::run(event),
         Command::Report {
             since,

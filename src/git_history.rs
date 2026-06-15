@@ -211,6 +211,11 @@ pub fn score_per_file(session: &SessionRecord) -> Result<BTreeMap<String, f64>> 
 /// Walk (transcript edits ∪ git diff files) and surface ranked WastePinpoints.
 /// This is the pinpoint-waste signal the operator wants in the report.
 pub fn pinpoint_waste(session: &SessionRecord) -> Result<Vec<WastePinpoint>> {
+    let exclude = crate::config::load()
+        .unwrap_or_default()
+        .exclude
+        .paths;
+
     let per_file_retention = score_per_file(session)?;
     let workdir = repo_workdir(&session.cwd);
 
@@ -218,6 +223,7 @@ pub fn pinpoint_waste(session: &SessionRecord) -> Result<Vec<WastePinpoint>> {
         .per_file_edits
         .keys()
         .chain(session.file_diffs.keys())
+        .filter(|f| !is_excluded(f, &exclude))
         .collect();
 
     let mut out: Vec<WastePinpoint> = Vec::new();
@@ -267,13 +273,46 @@ fn normalize_path(root: &Option<PathBuf>, file: &str) -> String {
     file.to_string()
 }
 
+/// Returns `true` if `path` matches any of the exclude patterns.
+///
+/// Each pattern is tested as a path-component substring: a pattern matches if
+/// any `/`-delimited component of the path equals it exactly, OR if the path
+/// contains the pattern preceded by a `/` or at the start. This avoids false
+/// positives like `"vendor"` matching `src/event_handler.rs` while still
+/// catching `vendor/foo/bar.go` and `ios/Pods/Alamofire/...`.
+pub fn is_excluded(path: &str, patterns: &[String]) -> bool {
+    for pat in patterns {
+        // Match as an exact path component.
+        for component in path.split('/') {
+            if component == pat.as_str() {
+                return true;
+            }
+        }
+        // Also match dot-prefixed patterns as substrings (e.g. ".gradle" inside
+        // "android/.gradle/wrapper") since those can't collide with real names.
+        if pat.starts_with('.') && path.contains(pat.as_str()) {
+            return true;
+        }
+    }
+    false
+}
+
 /// Capture per-file diff sizes between two commits. Used by the SessionEnd hook
 /// to populate `SessionRecord::file_diffs`.
+///
+/// Binary files and paths matching `exclude.paths` in the user config are
+/// silently skipped — they produce meaningless line counts and pollute waste
+/// pinpoints with generated / vendor content.
 pub fn diff_files(
     repo: &Repository,
     sha_before: &str,
     sha_after: &str,
 ) -> Result<BTreeMap<String, FileDiff>> {
+    let exclude = crate::config::load()
+        .unwrap_or_default()
+        .exclude
+        .paths;
+
     let before_oid = Oid::from_str(sha_before)?;
     let after_oid = Oid::from_str(sha_after)?;
     let before_tree = repo.find_commit(before_oid)?.tree()?;
@@ -282,21 +321,17 @@ pub fn diff_files(
     let diff = repo.diff_tree_to_tree(Some(&before_tree), Some(&after_tree), Some(&mut opts))?;
 
     let mut out: BTreeMap<String, FileDiff> = BTreeMap::new();
-    let stats = diff.stats()?;
-    let _ = stats; // we walk per-delta below; stats() is the aggregate sanity check
-
-    diff.print(git2::DiffFormat::NameOnly, |_, _, _| true).ok();
 
     // Walk deltas + accumulate line counts via foreach.
+    // Binary files are skipped in the file callback; excluded paths are skipped
+    // in the line callback (we still need to walk to know the path).
     diff.foreach(
-        &mut |_, _| true,
+        &mut |delta, _| {
+            // Skip binary files — their line counts are meaningless.
+            !delta.flags().contains(git2::DiffFlags::BINARY)
+        },
         None,
-        Some(&mut |delta, _hunk| {
-            // hunk header line counts aren't directly here; we'll accumulate
-            // per-line in the line callback below by remembering the current path.
-            let _ = delta;
-            true
-        }),
+        None,
         Some(&mut |delta, _hunk, line| {
             let path = delta
                 .new_file()
@@ -305,11 +340,13 @@ pub fn diff_files(
                 .and_then(|p| p.to_str())
                 .map(|s| s.to_string());
             if let Some(path) = path {
-                let entry = out.entry(path).or_default();
-                match line.origin() {
-                    '+' => entry.lines_added = entry.lines_added.saturating_add(1),
-                    '-' => entry.lines_removed = entry.lines_removed.saturating_add(1),
-                    _ => {}
+                if !is_excluded(&path, &exclude) {
+                    let entry = out.entry(path).or_default();
+                    match line.origin() {
+                        '+' => entry.lines_added = entry.lines_added.saturating_add(1),
+                        '-' => entry.lines_removed = entry.lines_removed.saturating_add(1),
+                        _ => {}
+                    }
                 }
             }
             true
@@ -508,5 +545,52 @@ mod tests {
             }
             other => panic!("expected Scored, got {other:?}"),
         }
+    }
+
+    // --- is_excluded ---
+
+    fn pats(v: &[&str]) -> Vec<String> {
+        v.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn excluded_by_exact_component() {
+        assert!(is_excluded("node_modules/lodash/index.js", &pats(&["node_modules"])));
+        assert!(is_excluded("vendor/github.com/pkg/foo.go", &pats(&["vendor"])));
+        assert!(is_excluded("ios/Pods/Alamofire/source.swift", &pats(&["Pods"])));
+    }
+
+    #[test]
+    fn not_excluded_when_pattern_is_substring_of_component() {
+        // "vendor" should NOT match "event_handler.rs" or "vendor_ext/foo"
+        assert!(!is_excluded("src/event_handler.rs", &pats(&["vendor"])));
+        assert!(!is_excluded("src/vendor_ext/foo.go", &pats(&["vendor"])));
+    }
+
+    #[test]
+    fn dot_prefix_pattern_matches_anywhere() {
+        assert!(is_excluded("android/.gradle/wrapper/gradle.jar", &pats(&[".gradle"])));
+        assert!(is_excluded("flutter/.dart_tool/pkg.json", &pats(&[".dart_tool"])));
+    }
+
+    #[test]
+    fn source_file_not_excluded() {
+        let defaults = crate::config::ExcludeConfig::default().paths;
+        assert!(!is_excluded("src/main.rs", &defaults));
+        assert!(!is_excluded("lib/app/home_screen.dart", &defaults));
+        assert!(!is_excluded("app/controllers/user_controller.rb", &defaults));
+        assert!(!is_excluded("src/views/index.html", &defaults));
+    }
+
+    #[test]
+    fn generated_dirs_excluded_by_default() {
+        let defaults = crate::config::ExcludeConfig::default().paths;
+        assert!(is_excluded("node_modules/react/index.js", &defaults));
+        assert!(is_excluded("target/debug/payoff", &defaults));
+        assert!(is_excluded("dist/bundle.js", &defaults));
+        assert!(is_excluded("ios/Pods/Alamofire/source.swift", &defaults));
+        assert!(is_excluded("android/.gradle/wrapper/jar", &defaults));
+        assert!(is_excluded("__pycache__/foo.pyc", &defaults));
+        assert!(is_excluded("vendor/golang.org/pkg/foo.go", &defaults));
     }
 }

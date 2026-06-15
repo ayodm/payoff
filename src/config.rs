@@ -41,13 +41,30 @@ impl Default for ExcludeConfig {
     fn default() -> Self {
         Self {
             paths: vec![
+                // Version control
                 ".git".to_string(),
+                // JavaScript / TypeScript
                 "node_modules".to_string(),
-                "_build".to_string(),
-                "deps".to_string(),
-                "target".to_string(),
                 "dist".to_string(),
                 ".next".to_string(),
+                ".angular".to_string(),
+                // Rust
+                "target".to_string(),
+                // Elixir
+                "_build".to_string(),
+                "deps".to_string(),
+                // Go / PHP / Ruby
+                "vendor".to_string(),
+                // Python
+                "__pycache__".to_string(),
+                // Android
+                ".gradle".to_string(),
+                // iOS CocoaPods
+                "Pods".to_string(),
+                // Flutter / Dart
+                ".dart_tool".to_string(),
+                // General build output
+                "generated".to_string(),
             ],
         }
     }

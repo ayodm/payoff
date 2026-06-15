@@ -2,10 +2,16 @@
 //!
 //! The model: a session's value is proxied by how much of its diff still
 //! exists in HEAD. For each file the session modified, we blame the file at
-//! HEAD and count lines whose final-touching commit is the session's
-//! commit. Lines a later commit has touched count as "not retained" — that's
+//! HEAD and count lines whose final-touching commit is the session's range
+//! of commits. Lines a later commit has touched count as "not retained" — that's
 //! the signal we want (further edits to the same line means the code didn't
 //! land cleanly).
+//!
+//! Merge-commit handling: when sha_after is a merge commit (GitHub PR merge),
+//! git blame never attributes lines to the merge commit itself — it uses the
+//! actual content commits within the merge. We therefore walk sha_before..sha_after
+//! and check against the full set of commit OIDs in that range. This correctly
+//! handles both direct commits and PR-merged branches.
 //!
 //! Failure modes are surfaced explicitly via `RetentionOutcome` rather than
 //! collapsed into a single number, so the report can distinguish "wasted" from
@@ -14,7 +20,7 @@
 use crate::model::{RetentionOutcome, SessionRecord};
 use anyhow::Result;
 use git2::{BlameOptions, DiffOptions, Oid, Repository};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 
 use crate::model::{FileDiff, WastePinpoint};
@@ -62,12 +68,18 @@ pub fn score(session: &SessionRecord) -> Result<RetentionOutcome> {
         return Ok(RetentionOutcome::NoChanges);
     }
 
+    let session_oids = session_commit_oids(
+        &repo,
+        session.git_sha_before.as_deref().unwrap_or(""),
+        after_oid,
+    );
+
     let mut total_added = 0u32;
     let mut total_surviving = 0u32;
 
     for (path, diff) in &session.file_diffs {
         total_added = total_added.saturating_add(diff.lines_added);
-        let surviving = blame_surviving_lines(&repo, path, after_oid, diff.lines_added)?;
+        let surviving = blame_surviving_lines(&repo, path, &session_oids, diff.lines_added)?;
         total_surviving = total_surviving.saturating_add(surviving);
     }
 
@@ -79,13 +91,40 @@ pub fn score(session: &SessionRecord) -> Result<RetentionOutcome> {
     Ok(RetentionOutcome::Scored(rate.clamp(0.0, 1.0)))
 }
 
-/// Count blame hunks whose final commit equals `sha_after`. Capped at
+/// Collect every commit OID reachable from `sha_after` but not from `sha_before`.
+/// This is the set of commits the session introduced — including any commits
+/// inside a merge (PR merge commits don't show up in git blame, but their
+/// parents do).
+fn session_commit_oids(repo: &Repository, sha_before: &str, sha_after: Oid) -> HashSet<Oid> {
+    let mut oids = HashSet::new();
+    let before_oid = match Oid::from_str(sha_before) {
+        Ok(o) => o,
+        Err(_) => return oids,
+    };
+    let mut revwalk = match repo.revwalk() {
+        Ok(r) => r,
+        Err(_) => return oids,
+    };
+    if revwalk.push(sha_after).is_err() || revwalk.hide(before_oid).is_err() {
+        return oids;
+    }
+    for oid in revwalk.flatten() {
+        oids.insert(oid);
+    }
+    oids
+}
+
+/// Count blame hunks whose final commit is anywhere in `session_oids`. Capped at
 /// `capped_at` so a file edited in a later session can't inflate the count
 /// past what the session actually added.
+///
+/// Using the full OID set (rather than just sha_after) correctly handles merge
+/// commits: git blame attributes lines to content commits, never to the merge
+/// commit itself, so a session that ends with a PR merge would otherwise score 0%.
 fn blame_surviving_lines(
     repo: &Repository,
     file_path: &str,
-    sha_after: Oid,
+    session_oids: &HashSet<Oid>,
     capped_at: u32,
 ) -> Result<u32> {
     let repo_workdir = match repo.workdir() {
@@ -111,7 +150,7 @@ fn blame_surviving_lines(
 
     let mut count: u32 = 0;
     for hunk in blame.iter() {
-        if hunk.final_commit_id() == sha_after {
+        if session_oids.contains(&hunk.final_commit_id()) {
             count = count.saturating_add(hunk.lines_in_hunk() as u32);
         }
     }
@@ -152,11 +191,17 @@ pub fn score_per_file(session: &SessionRecord) -> Result<BTreeMap<String, f64>> 
         return Ok(out);
     }
 
+    let session_oids = session_commit_oids(
+        &repo,
+        session.git_sha_before.as_deref().unwrap_or(""),
+        after_oid,
+    );
+
     for (path, diff) in &session.file_diffs {
         if diff.lines_added == 0 {
             continue;
         }
-        let surviving = blame_surviving_lines(&repo, path, after_oid, diff.lines_added)?;
+        let surviving = blame_surviving_lines(&repo, path, &session_oids, diff.lines_added)?;
         let rate = surviving as f64 / diff.lines_added as f64;
         out.insert(path.clone(), rate.clamp(0.0, 1.0));
     }
@@ -411,5 +456,54 @@ mod tests {
         let entry = m.get("new.txt").unwrap();
         assert_eq!(entry.lines_added, 3);
         let _ = dir;
+    }
+
+    /// Simulate a PR merge: the session's sha_after is a merge commit created
+    /// by merging a feature branch. git blame never attributes lines to the
+    /// merge commit itself — lines show up under the branch's content commit.
+    /// The retention scorer must walk the full sha_before..sha_after range.
+    #[test]
+    fn merge_commit_sha_after_still_scores_correctly() {
+        let (dir, repo, before) = init_repo_with_file("a\n");
+
+        // Simulate a feature branch: one content commit on top of `before`.
+        let feature = add_commit(&repo, "new.txt", "x\ny\nz\n", "feature: add new.txt");
+
+        // Create a merge commit. GitHub PR merges have main as first parent and
+        // the feature tip as second. HEAD is currently at `feature`; we write
+        // the merge as a non-HEAD commit to avoid the "current tip is not first
+        // parent" guard, then update HEAD ourselves.
+        let base_commit = repo.find_commit(before).unwrap();
+        let feat_commit = repo.find_commit(feature).unwrap();
+        let tree = feat_commit.tree().unwrap();
+        let sig = git2::Signature::now("t", "t@t").unwrap();
+        // parents: [base (main), feature] — standard GitHub merge commit order
+        let merge_oid = repo
+            .commit(
+                None, // don't update any ref yet
+                &sig,
+                &sig,
+                "Merge pull request #1 from feature",
+                &tree,
+                &[&base_commit, &feat_commit],
+            )
+            .unwrap();
+        // Advance HEAD to the merge commit so the reachability check passes.
+        repo.find_reference("HEAD")
+            .unwrap()
+            .resolve()
+            .unwrap()
+            .set_target(merge_oid, "test merge")
+            .unwrap();
+
+        // sha_after is the merge commit, not the feature commit.
+        let s = mk_session(dir.path(), before, merge_oid, vec![("new.txt", 3)]);
+        let outcome = score(&s).unwrap();
+        match outcome {
+            RetentionOutcome::Scored(r) => {
+                assert!((r - 1.0).abs() < 1e-6, "merge commit: expected full retention, got {r}")
+            }
+            other => panic!("expected Scored, got {other:?}"),
+        }
     }
 }

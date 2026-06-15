@@ -43,6 +43,7 @@ pub fn render(sessions: &[SessionRecord], cfg: &Config, by: Option<&str>) -> Str
         scored.iter().flat_map(|s| s.pinpoints.iter()).collect();
     all_pinpoints.sort_by(|a, b| b.waste_score().partial_cmp(&a.waste_score()).unwrap());
 
+    let total_cost: f64 = scored.iter().map(|s| s.cost_usd).sum();
     let body = format!(
         r#"
 <!DOCTYPE html>
@@ -55,8 +56,12 @@ pub fn render(sessions: &[SessionRecord], cfg: &Config, by: Option<&str>) -> Str
 </head>
 <body hx-boost="false">
 <header class="topbar">
-  <div class="brand">payoff</div>
-  <div class="meta">{count} sessions · ${total_cost:.2} · {window}</div>
+  <a href="/" class="brand">payoff</a>
+  <div class="meta">{count} sessions · {total_cost} · {window}</div>
+  <nav class="topnav">
+    <a href="/about" class="nav-link">About</a>
+    <a href="/help" class="nav-link">Help</a>
+  </nav>
 </header>
 
 <main id="main">
@@ -67,6 +72,8 @@ pub fn render(sessions: &[SessionRecord], cfg: &Config, by: Option<&str>) -> Str
   {sessions_section}
   {totals_section}
   {by_section}
+  {about_section}
+  {help_section}
 </main>
 
 <footer class="caveats">
@@ -83,7 +90,7 @@ pub fn render(sessions: &[SessionRecord], cfg: &Config, by: Option<&str>) -> Str
         css = STYLE,
         htmx_src = HTMX_SRC,
         count = scored.len(),
-        total_cost = scored.iter().map(|s| s.cost_usd).sum::<f64>(),
+        total_cost = format_cost(total_cost),
         window = oldest_label(&scored),
         pinpoints_section = render_pinpoints(&all_pinpoints),
         drivers_section = render_drivers(sessions),
@@ -96,6 +103,8 @@ pub fn render(sessions: &[SessionRecord], cfg: &Config, by: Option<&str>) -> Str
         } else {
             String::new()
         },
+        about_section = render_about(),
+        help_section = render_help(),
     );
     body
 }
@@ -315,11 +324,14 @@ fn render_quadrant(scored: &[Scored]) -> String {
     format!(
         r#"<section class="card">
   <h2>Quadrant</h2>
+  <p class="muted small">Session-level score: retention ≥50% = kept, total cost ≥$1 = expensive.
+  A session can be a QuickWin here while still having individual file waste — check the
+  <strong>Waste</strong> column in the sessions table and the pinpoints section above for file-level detail.</p>
   <div class="quadrant">
-    <div class="cell qw"><span class="label">QUICK WIN</span><span class="big">{qw}</span><span class="muted small">short · kept</span></div>
-    <div class="cell dv"><span class="label">DEEP VALUE</span><span class="big">{dv}</span><span class="muted small">long · kept</span></div>
-    <div class="cell cw"><span class="label">CHEAP WASTE</span><span class="big">{cw}</span><span class="muted small">short · lost</span></div>
-    <div class="cell ew"><span class="label">EXPENSIVE WASTE</span><span class="big">{ew}</span><span class="muted small">long · lost</span></div>
+    <div class="cell qw"><span class="label">QUICK WIN</span><span class="big">{qw}</span><span class="muted small">cheap · kept</span></div>
+    <div class="cell dv"><span class="label">DEEP VALUE</span><span class="big">{dv}</span><span class="muted small">expensive · kept</span></div>
+    <div class="cell cw"><span class="label">CHEAP WASTE</span><span class="big">{cw}</span><span class="muted small">cheap · lost</span></div>
+    <div class="cell ew"><span class="label">EXPENSIVE WASTE</span><span class="big">{ew}</span><span class="muted small">expensive · lost</span></div>
   </div>
   <p class="other muted small">Other: PENDING {pe} · REBASED {re} · UNMEASURABLE {un}</p>
 </section>"#,
@@ -352,7 +364,7 @@ fn render_top_value(scored: &[Scored]) -> String {
         r#"<section class="card">
   <h2>What worked</h2>
   <table class="data">
-    <thead><tr><th>Session</th><th>Project</th><th>Quadrant</th><th>Lines+</th><th>Retention</th><th>Cost</th><th>Duration</th></tr></thead>
+    <thead><tr><th>Session</th><th>Project</th><th>Quadrant</th><th>Lines+</th><th>Retention</th><th>Cost</th><th>Duration</th><th>Waste</th></tr></thead>
     <tbody>{rows}</tbody>
   </table>
 </section>"#
@@ -381,7 +393,7 @@ fn render_sessions(scored: &[Scored]) -> String {
         r#"<section class="card">
   <h2>All sessions <span class="muted small">(newest first, capped at 50)</span></h2>
   <table class="data sessions">
-    <thead><tr><th>Session</th><th>Project</th><th>Quadrant</th><th>Lines+</th><th>Retention</th><th>Cost</th><th>Duration</th></tr></thead>
+    <thead><tr><th>Session</th><th>Project</th><th>Quadrant</th><th>Lines+</th><th>Retention</th><th>Cost</th><th>Duration</th><th>Waste</th></tr></thead>
     <tbody>{rows}</tbody>
   </table>
 </section>"#
@@ -409,6 +421,18 @@ fn format_session_row(s: &Scored, kind: &str) -> String {
         .duration_minutes()
         .map(|m| format!("{m:.0}m"))
         .unwrap_or_else(|| "-".to_string());
+    let waste_cell = match worst_pinpoint_severity(&s.pinpoints) {
+        Some(PinpointSeverity::Severe) => {
+            r#"<span class="badge sev-severe">SEVERE</span>"#.to_string()
+        }
+        Some(PinpointSeverity::Iterated) => {
+            r#"<span class="badge sev-iterated">ITERATED</span>"#.to_string()
+        }
+        Some(PinpointSeverity::Lost) => {
+            r#"<span class="badge sev-lost">LOST</span>"#.to_string()
+        }
+        None => "<span class=\"muted small\">—</span>".to_string(),
+    };
     format!(
         r#"<tr class="row-{kind}" hx-get="/session/{sid}" hx-target="next .session-detail" hx-swap="innerHTML">
   <td><code class="sid">{short}</code></td>
@@ -416,16 +440,17 @@ fn format_session_row(s: &Scored, kind: &str) -> String {
   <td><span class="badge {q_class}">{q_label}</span></td>
   <td class="num">{added}</td>
   <td class="num">{retention}</td>
-  <td class="num">${cost:.2}</td>
+  <td class="num">{cost}</td>
   <td class="num">{duration}</td>
+  <td>{waste_cell}</td>
 </tr>
-<tr class="detail-row"><td colspan="7"><div class="session-detail"></div></td></tr>"#,
+<tr class="detail-row"><td colspan="8"><div class="session-detail"></div></td></tr>"#,
         sid = escape(&s.session.session_id),
         short = escape(short_id(&s.session.session_id)),
         project = escape(s.session.project.as_deref().unwrap_or("-")),
         q_label = s.quadrant.label(),
         added = s.session.lines_added,
-        cost = s.cost_usd,
+        cost = format_cost(s.cost_usd),
     )
 }
 
@@ -542,6 +567,24 @@ fn render_by_project(scored: &[Scored]) -> String {
 // Helpers
 // ---------------------------------------------------------------------------
 
+fn format_cost(cost: f64) -> String {
+    if cost >= 1.0 {
+        format!("${:.2}", cost)
+    } else if cost >= 0.01 {
+        format!("${:.3}", cost)
+    } else {
+        format!("${:.4}", cost)
+    }
+}
+
+fn worst_pinpoint_severity(pinpoints: &[WastePinpoint]) -> Option<PinpointSeverity> {
+    pinpoints.iter().map(|p| p.severity).max_by_key(|&s| match s {
+        PinpointSeverity::Severe => 3,
+        PinpointSeverity::Iterated => 2,
+        PinpointSeverity::Lost => 1,
+    })
+}
+
 fn oldest_label(scored: &[Scored]) -> String {
     scored
         .iter()
@@ -572,11 +615,94 @@ fn escape(s: &str) -> String {
         .replace('"', "&quot;")
 }
 
+pub fn render_about() -> String {
+    r#"<section class="card" id="about">
+  <h2>About payoff</h2>
+  <p>payoff is a passive ROI tracker for Claude Code. It answers one question:
+  <em>is Claude saving you time, or are its edits being thrown away?</em></p>
+
+  <h3 class="sub-h3">How it works</h3>
+  <ol class="about-list">
+    <li><strong>SessionStart hook</strong> snapshots the git SHA, active skills, and environment before Claude touches anything.</li>
+    <li><strong>SessionEnd hook</strong> records the final SHA, parses the transcript for tool calls and per-file edit counts, and diffs the two SHAs to get lines added/removed per file.</li>
+    <li><strong>Retention scoring</strong> uses <code>git blame</code> at HEAD to count how many of the session's added lines are still attributed to that session's commit. Lines overwritten by later commits count as lost.</li>
+    <li><strong>Quadrant</strong> classifies each session on two axes: retention ≥50% (kept vs lost) and total cost ≥$1 (cheap vs expensive).</li>
+    <li><strong>Waste pinpoints</strong> flag individual files that absorbed edits but didn't survive — SEVERE when 5+ edits left &lt;10%, ITERATED for 3+ edits with &lt;50%, LOST for any full-loss edit.</li>
+  </ol>
+
+  <h3 class="sub-h3">Reading the quadrant vs waste pinpoints</h3>
+  <p class="muted">These two sections measure different scopes. The quadrant scores the
+  <em>whole session</em> — if 10 files were edited and 9 survived, the session is still
+  a QuickWin even if 1 file was rewritten. Waste pinpoints flag <em>per-file</em> loss,
+  so a session can appear as QuickWin in the quadrant while still having a SEVERE pinpoint
+  for one specific file. Both views are correct — they answer different questions.</p>
+
+  <h3 class="sub-h3">Configuration</h3>
+  <p>Config lives at <code>~/.claude/payoff/config.toml</code>. Key fields:</p>
+  <table class="data kv">
+    <tr><th>hourly_rate_usd</th><td>Your effective hourly rate. Adds operator time cost to Claude API cost. Default: 0 (API cost only).</td></tr>
+    <tr><th>retention_window_days</th><td>Days to wait after a session before scoring retention. Default: 7.</td></tr>
+    <tr><th>default_period</th><td>Default <code>--since</code> window. Default: 7d.</td></tr>
+  </table>
+
+  <p class="muted small" style="margin-top:12px">
+    v0.2.0 · <a href="https://github.com/ayodm/payoff" class="link">github.com/ayodm/payoff</a> · MIT
+  </p>
+</section>"#.to_string()
+}
+
+pub fn render_help() -> String {
+    r#"<section class="card" id="help">
+  <h2>Help</h2>
+
+  <h3 class="sub-h3">Commands</h3>
+  <table class="data kv">
+    <tr><th><code>payoff status</code></th><td>Show session count, total cost, and quick retention summary.</td></tr>
+    <tr><th><code>payoff report</code></th><td>Generate the HTML report and open it in the browser.</td></tr>
+    <tr><th><code>payoff report --serve</code></th><td>Start the HTMX server on :7878. Click sessions to expand details. Use <code>--port</code> to change port.</td></tr>
+    <tr><th><code>payoff report --markdown</code></th><td>Terminal-readable markdown instead of HTML.</td></tr>
+    <tr><th><code>payoff report --since 30d</code></th><td>Narrow the window. Accepts Nd (days) or YYYY-MM-DD.</td></tr>
+    <tr><th><code>payoff report --by project</code></th><td>Append a per-project breakdown table.</td></tr>
+    <tr><th><code>payoff install</code></th><td>Register the SessionStart/SessionEnd hooks in Claude Code settings.</td></tr>
+    <tr><th><code>payoff uninstall</code></th><td>Remove payoff hooks from settings, leaving everything else intact.</td></tr>
+  </table>
+
+  <h3 class="sub-h3">Common questions</h3>
+  <details class="faq">
+    <summary>Why is my session PENDING?</summary>
+    <p>Retention is scored after <code>retention_window_days</code> (default 7). Sessions younger than that show PENDING so recent commits from other sessions don't skew the blame count.</p>
+  </details>
+  <details class="faq">
+    <summary>Why does a QuickWin session have a SEVERE waste pinpoint?</summary>
+    <p>The quadrant is session-level (average across all files). One file can be badly wasted while other files in the same session stayed clean, keeping the overall score above 50%. The Waste column in the sessions table and the pinpoints section at the top identify those files specifically.</p>
+  </details>
+  <details class="faq">
+    <summary>Why is cost $0.00 in some rows?</summary>
+    <p>The cost column shows full precision — if you still see $0.00, the session had no transcript cost recorded (e.g. pre-v0.1.0 sessions captured before cost tracking was added). The expanded detail shows the raw token counts.</p>
+  </details>
+  <details class="faq">
+    <summary>Sessions show UNMEASURABLE — why?</summary>
+    <p>The session's working directory was outside a git repo, or the session made no commits. payoff can only score retention against committed history.</p>
+  </details>
+  <details class="faq">
+    <summary>How do I set my hourly rate?</summary>
+    <p>Create or edit <code>~/.claude/payoff/config.toml</code>:<br>
+    <code>[report]<br>hourly_rate_usd = 150.0</code><br>
+    This adds operator time cost (duration × rate / 60) to Claude API cost when classifying sessions.</p>
+  </details>
+
+  <h3 class="sub-h3">Troubleshooting hooks</h3>
+  <p>Run <code>payoff install</code> to verify and fix hook registration.
+  Check <code>/doctor</code> in Claude Code if hooks don't seem to fire.
+  Session files are at <code>~/.claude/payoff/sessions/</code>.</p>
+</section>"#.to_string()
+}
+
 // ---------------------------------------------------------------------------
 // Style (embedded so the output is self-contained)
 // ---------------------------------------------------------------------------
 
-const STYLE: &str = r#"
+pub const STYLE: &str = r#"
 :root {
   color-scheme: dark light;
   --bg: #0e0f12;
@@ -608,8 +734,12 @@ body {
   padding: 12px 24px; border-bottom: 1px solid var(--border);
   background: var(--bg);
 }
-.brand { font-weight: 600; letter-spacing: 0.02em; }
+.brand { font-weight: 600; letter-spacing: 0.02em; color: var(--fg); text-decoration: none; }
+.brand:hover { color: var(--accent); }
 .meta { color: var(--fg-muted); font-variant-numeric: tabular-nums; }
+.topnav { display: flex; gap: 16px; }
+.nav-link { color: var(--fg-muted); text-decoration: none; font-size: 13px; }
+.nav-link:hover { color: var(--accent); }
 main { padding: 24px; max-width: 1200px; margin: 0 auto; }
 .card {
   background: var(--bg-card);
@@ -671,6 +801,16 @@ section.drivers h3 { margin-top: 16px; font-size: 12px; text-transform: uppercas
   color: var(--fg-muted); font-size: 12px; border-top: 1px solid var(--border);
 }
 .caveats strong { color: var(--fg); }
+h3.sub-h3 { margin: 16px 0 8px 0; font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--fg-muted); }
+.about-list { margin: 0 0 12px 0; padding-left: 20px; color: var(--fg); }
+.about-list li { margin-bottom: 6px; }
+.link { color: var(--accent); }
+.faq { margin-bottom: 8px; border: 1px solid var(--border); border-radius: 4px; padding: 8px 12px; }
+.faq summary { cursor: pointer; font-weight: 500; color: var(--fg); list-style: none; }
+.faq summary::before { content: "▶ "; color: var(--fg-muted); font-size: 10px; }
+.faq[open] summary::before { content: "▼ "; }
+.faq p { margin: 8px 0 0 0; color: var(--fg-muted); font-size: 13px; }
+.faq code { background: var(--bg); padding: 1px 4px; border-radius: 3px; }
 "#;
 
 #[cfg(test)]

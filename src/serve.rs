@@ -71,6 +71,8 @@ fn handle(req: Request) -> Result<()> {
             };
             respond_html(req, &driver_fragment(&cfg, &type_slug, &key)?)
         }
+        "/about" => respond_html(req, &standalone_page("About payoff", &crate::html_report::render_about())),
+        "/help" => respond_html(req, &standalone_page("Help — payoff", &crate::html_report::render_help())),
         "/healthz" => respond(req, 200, "ok"),
         _ => respond(req, 404, "not found"),
     }
@@ -236,6 +238,34 @@ fn driver_fragment(cfg: &Config, type_slug: &str, key_encoded: &str) -> Result<S
             .unwrap_or_else(|| "-".to_string()),
         cost = group.avg_cost,
     ))
+}
+
+fn standalone_page(title: &str, content: &str) -> String {
+    format!(
+        r#"<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>{title}</title>
+<style>{css}</style>
+</head>
+<body>
+<header class="topbar">
+  <a href="/" class="brand">payoff</a>
+  <div class="meta"></div>
+  <nav class="topnav">
+    <a href="/about" class="nav-link">About</a>
+    <a href="/help" class="nav-link">Help</a>
+  </nav>
+</header>
+<main style="padding:24px;max-width:1200px;margin:0 auto">{content}</main>
+</body>
+</html>"#,
+        title = escape(title),
+        css = crate::html_report::STYLE,
+        content = content,
+    )
 }
 
 fn find_session(session_id: &str) -> Result<Option<SessionRecord>> {

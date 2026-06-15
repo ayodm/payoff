@@ -179,6 +179,18 @@ fn populate_session_end(record: &mut SessionRecord, _payload: &Value) {
         }
     }
 
+    // Capture directory structure changes — best-effort.
+    if let (Some(before), Some(after)) = (&record.git_sha_before, &record.git_sha_after) {
+        if before != after {
+            if let Ok(repo) = Repository::discover(&record.cwd) {
+                match crate::structure::diff_structure(&repo, before, after) {
+                    Ok(dc) => record.dir_changes = dc,
+                    Err(err) => eprintln!("[payoff] diff_structure failed: {err:#}"),
+                }
+            }
+        }
+    }
+
     // Update hot-file index — best-effort, errors logged not propagated.
     crate::hotfiles::update_from_session(record);
 }

@@ -5,6 +5,44 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
+/// A file move/rename captured during a session.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct FileMove {
+    pub from: String,
+    pub to: String,
+}
+
+/// Directory structure changes captured at SessionEnd.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct DirChanges {
+    pub dirs_added: Vec<String>,
+    pub dirs_removed: Vec<String>,
+    pub files_moved: Vec<FileMove>,
+    pub files_added: u32,
+    pub files_deleted: u32,
+}
+
+impl DirChanges {
+    pub fn is_empty(&self) -> bool {
+        self.dirs_added.is_empty()
+            && self.dirs_removed.is_empty()
+            && self.files_moved.is_empty()
+            && self.files_added == 0
+            && self.files_deleted == 0
+    }
+
+    pub fn reorg_fraction(&self) -> Option<f64> {
+        let reorg =
+            self.dirs_added.len() + self.dirs_removed.len() + self.files_moved.len();
+        let plain = self.files_added as usize + self.files_deleted as usize;
+        let total = reorg + plain;
+        if total == 0 {
+            return None;
+        }
+        Some(reorg as f64 / total as f64)
+    }
+}
+
 /// One Claude Code session captured by claude-time.
 ///
 /// Written initially by the `SessionStart` hook and topped up by `SessionEnd`.
@@ -90,6 +128,11 @@ pub struct SessionRecord {
     /// schema change required to surface them.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub env_extras: BTreeMap<String, Value>,
+
+    /// Directory structure changes captured at SessionEnd. Tracks new/removed
+    /// dirs and file moves so we can measure structural reorganisation waste.
+    #[serde(default, skip_serializing_if = "DirChanges::is_empty")]
+    pub dir_changes: DirChanges,
 }
 
 /// Identity + content-hash of one skill that was available at SessionStart.

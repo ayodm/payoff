@@ -19,7 +19,7 @@ pub fn run(since: &str, project: Option<&str>) -> Result<()> {
     }
 
     let entries = aggregate_pinpoints(&sessions);
-    let output = render_suggestions(since, &entries);
+    let output = render_suggestions(since, &entries, &sessions);
     print!("{output}");
     Ok(())
 }
@@ -147,18 +147,28 @@ fn aggregate_pinpoints(sessions: &[SessionRecord]) -> Vec<FileEntry> {
     entries
 }
 
-pub fn render_suggestions(since: &str, entries: &[FileEntry]) -> String {
+pub fn render_suggestions(since: &str, entries: &[FileEntry], sessions: &[SessionRecord]) -> String {
     let mut out = String::new();
     out.push_str(&format!(
         "# payoff suggest — top waste patterns (last {since})\n"
     ));
     out.push_str("# Paste the relevant rules into your project CLAUDE.md.\n");
 
-    if entries.is_empty() {
+    let struct_rules = crate::structure::suggest_rules(sessions);
+
+    if entries.is_empty() && struct_rules.is_empty() {
         out.push_str("#\n");
         out.push_str("# Not enough repeated waste patterns found yet.\n");
         out.push_str("# Need ≥ 2 sessions with pinpoints on the same file.\n");
         return out;
+    }
+
+    // Structural rules first — they're project-wide, not file-specific.
+    if !struct_rules.is_empty() {
+        out.push_str("\n## Structure\n");
+        for rule in &struct_rules {
+            out.push_str(&format!("{}\n", rule.claude_md_text()));
+        }
     }
 
     let high: Vec<&FileEntry> = entries.iter().filter(|e| e.waste_score() >= 5.0).collect();
@@ -274,7 +284,7 @@ mod tests {
 
     #[test]
     fn not_enough_data_when_no_entries() {
-        let out = render_suggestions("30d", &[]);
+        let out = render_suggestions("30d", &[], &[]);
         assert!(out.contains("Not enough repeated waste patterns"));
     }
 
@@ -283,7 +293,7 @@ mod tests {
         let e = make_entry(0.05, 8, 1.0, 2);
         // waste_score = 8 * 0.95 = 7.6 ≥ 5.0
         let entries = vec![e];
-        let out = render_suggestions("30d", &entries);
+        let out = render_suggestions("30d", &entries, &[]);
         assert!(out.contains("High priority"), "got: {out}");
         assert!(!out.contains("Medium priority"), "got: {out}");
     }
@@ -293,14 +303,14 @@ mod tests {
         let e = make_entry(0.4, 4, 1.5, 2);
         // waste_score = 4 * 0.6 = 2.4 < 5.0
         let entries = vec![e];
-        let out = render_suggestions("30d", &entries);
+        let out = render_suggestions("30d", &entries, &[]);
         assert!(out.contains("Medium priority"), "got: {out}");
         assert!(!out.contains("High priority"), "got: {out}");
     }
 
     #[test]
     fn since_label_appears_in_header() {
-        let out = render_suggestions("14d", &[]);
+        let out = render_suggestions("14d", &[], &[]);
         assert!(out.contains("last 14d"), "got: {out}");
     }
 

@@ -124,6 +124,8 @@ pub fn render(sessions: &[SessionRecord], cfg: &Config, by: Option<&str>) -> Str
     out.push('\n');
     out.push_str(&render_drivers(sessions));
     out.push('\n');
+    out.push_str(&render_structural_evolution(sessions));
+    out.push('\n');
     out.push_str(&render_totals(&scored));
     out.push('\n');
     out.push_str(&render_top(&scored, "Top value", 3, true));
@@ -238,6 +240,44 @@ fn render_totals(scored: &[Scored]) -> String {
         | Lines surviving in HEAD | {surviving} ({retention_pct:.0}%) |
         {cache_row}{model_row}"#,
     }
+}
+
+fn render_structural_evolution(sessions: &[SessionRecord]) -> String {
+    use crate::structure::{evolution_summary, path_exists_at_head};
+
+    let ev = evolution_summary(sessions, &|cwd, path| path_exists_at_head(cwd, path));
+
+    if ev.sessions_with_changes == 0 {
+        return String::new();
+    }
+
+    let mut out = String::new();
+    out.push_str("## Structure\n\n");
+
+    let net_sign = if ev.net_dirs >= 0 { "+" } else { "" };
+    out.push_str(&format!(
+        "Sessions with structural changes: {}  ·  Net directories: {}{}\n",
+        ev.sessions_with_changes, net_sign, ev.net_dirs
+    ));
+
+    if ev.total_moves > 0 {
+        out.push_str(&format!("File moves: {}\n", ev.total_moves));
+    }
+    if ev.reverted_sessions > 0 {
+        out.push_str(&format!(
+            "⚠ Reverted structural changes: {} session{} — run `payoff suggest` for rules.\n",
+            ev.reverted_sessions,
+            if ev.reverted_sessions == 1 { "" } else { "s" }
+        ));
+    }
+    if !ev.hot_dirs.is_empty() {
+        out.push_str("\nMost-churned directories:\n");
+        for (dir, count) in &ev.hot_dirs {
+            out.push_str(&format!("  {dir} ({count} sessions)\n"));
+        }
+    }
+    out.push('\n');
+    out
 }
 
 fn render_drivers(sessions: &[SessionRecord]) -> String {

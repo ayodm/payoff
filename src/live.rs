@@ -192,6 +192,30 @@ fn print_live(record: &SessionRecord, stats: Option<&TranscriptStats>, hotfiles:
         );
     }
 
+    // ── Directory structure ───────────────────────────────────────────────────
+    let touched = crate::structure::touched_dirs_from_edits(per_file_edits);
+    if touched.len() > 1 {
+        println!("\nDirectories touched:");
+        for (dir, edits) in &touched {
+            println!("  {:<45} {} edit{}", dir, edits, if *edits == 1 { "" } else { "s" });
+        }
+    }
+    if !record.dir_changes.is_empty() {
+        println!(
+            "\nStructural changes (vs session start):  {}",
+            crate::structure::one_line_summary(&record.dir_changes)
+        );
+        for m in &record.dir_changes.files_moved {
+            println!("  moved  {}  →  {}", m.from, m.to);
+        }
+        for d in &record.dir_changes.dirs_added {
+            println!("  new dir  {}", d);
+        }
+        for d in &record.dir_changes.dirs_removed {
+            println!("  removed dir  {}", d);
+        }
+    }
+
     // ── Hot-file history ─────────────────────────────────────────────────────
     let proj_index = record
         .project

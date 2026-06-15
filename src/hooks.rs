@@ -178,6 +178,9 @@ fn populate_session_end(record: &mut SessionRecord, _payload: &Value) {
             }
         }
     }
+
+    // Update hot-file index — best-effort, errors logged not propagated.
+    crate::hotfiles::update_from_session(record);
 }
 
 fn read_git_head(cwd: &str) -> Option<(String, String)> {

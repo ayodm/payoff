@@ -4,6 +4,7 @@ pub mod correlate;
 pub mod env_capture;
 pub mod git_history;
 pub mod hooks;
+pub mod hotfiles;
 pub mod html_report;
 pub mod install;
 pub mod model;

@@ -61,6 +61,12 @@ pub fn archive_jsonl() -> Result<PathBuf> {
     Ok(data_dir()?.join("archive.jsonl"))
 }
 
+/// Hot-file index: pre-computed (project, file) → retention signal.
+/// Written at SessionEnd; enables sub-millisecond canary lookups.
+pub fn hotfiles_json() -> Result<PathBuf> {
+    Ok(data_dir()?.join("hotfiles.json"))
+}
+
 /// Create all directories claude-time writes into. Idempotent.
 pub fn ensure_dirs() -> Result<()> {
     std::fs::create_dir_all(sessions_dir()?)?;

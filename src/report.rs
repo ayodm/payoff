@@ -271,6 +271,10 @@ fn render_drivers(sessions: &[SessionRecord]) -> String {
             "hook_event" => "By hook event",
             "model" => "By model",
             "edit_pattern" => "By edit pattern",
+            "read_ratio" => "By read/edit ratio",
+            "run_cycles" => "By edit\u{2192}run cycles",
+            "coherence" => "By coherence re-reads",
+            "cascade_depth" => "By max edit cascade depth",
             other => other,
         };
         out.push_str(&format!("### {label}\n\n"));
@@ -284,6 +288,10 @@ fn render_drivers(sessions: &[SessionRecord]) -> String {
                 DriverKey::Model(m) => m.clone(),
                 DriverKey::EditWithoutPriorRead(true) => "edit-without-prior-read".to_string(),
                 DriverKey::EditWithoutPriorRead(false) => "read-first".to_string(),
+                DriverKey::ReadEditRatio(b)
+                | DriverKey::EditRunCycles(b)
+                | DriverKey::CoherenceCollapse(b)
+                | DriverKey::CascadeDepthMax(b) => b.clone(),
             };
             let ret = g
                 .avg_retention

@@ -211,6 +211,10 @@ fn render_drivers(sessions: &[SessionRecord]) -> String {
             "hook_event" => "By hook event",
             "model" => "By model",
             "edit_pattern" => "By edit pattern (Read before Edit?)",
+            "read_ratio" => "By read/edit ratio",
+            "run_cycles" => "By edit\u{2192}run cycles",
+            "coherence" => "By coherence re-reads",
+            "cascade_depth" => "By max edit cascade depth",
             other => other,
         };
         let mut rows = String::new();
@@ -222,6 +226,10 @@ fn render_drivers(sessions: &[SessionRecord]) -> String {
                 DriverKey::Model(m) => m.clone(),
                 DriverKey::EditWithoutPriorRead(true) => "edit without prior read".to_string(),
                 DriverKey::EditWithoutPriorRead(false) => "read first".to_string(),
+                DriverKey::ReadEditRatio(b)
+                | DriverKey::EditRunCycles(b)
+                | DriverKey::CoherenceCollapse(b)
+                | DriverKey::CascadeDepthMax(b) => b.clone(),
             };
             let retention_cell = match (g.avg_retention, base.avg_retention) {
                 (Some(r), Some(b)) => format!(
@@ -428,9 +436,7 @@ fn format_session_row(s: &Scored, kind: &str) -> String {
         Some(PinpointSeverity::Iterated) => {
             r#"<span class="badge sev-iterated">ITERATED</span>"#.to_string()
         }
-        Some(PinpointSeverity::Lost) => {
-            r#"<span class="badge sev-lost">LOST</span>"#.to_string()
-        }
+        Some(PinpointSeverity::Lost) => r#"<span class="badge sev-lost">LOST</span>"#.to_string(),
         None => "<span class=\"muted small\">—</span>".to_string(),
     };
     format!(
@@ -578,11 +584,14 @@ fn format_cost(cost: f64) -> String {
 }
 
 fn worst_pinpoint_severity(pinpoints: &[WastePinpoint]) -> Option<PinpointSeverity> {
-    pinpoints.iter().map(|p| p.severity).max_by_key(|&s| match s {
-        PinpointSeverity::Severe => 3,
-        PinpointSeverity::Iterated => 2,
-        PinpointSeverity::Lost => 1,
-    })
+    pinpoints
+        .iter()
+        .map(|p| p.severity)
+        .max_by_key(|&s| match s {
+            PinpointSeverity::Severe => 3,
+            PinpointSeverity::Iterated => 2,
+            PinpointSeverity::Lost => 1,
+        })
 }
 
 fn oldest_label(scored: &[Scored]) -> String {

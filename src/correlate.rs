@@ -27,6 +27,24 @@ pub enum DriverKey {
     /// Sessions where the first file-edit happened before any Read.
     /// `true` = edit-without-prior-read; `false` = read-first.
     EditWithoutPriorRead(bool),
+
+    // --- Tool-sequence pattern drivers (mined from tool_sequence) ---
+
+    /// Ratio of Read calls to Edit calls. Bucket label e.g. "high ≥2×".
+    /// `None` sessions (no edits) are skipped.
+    ReadEditRatio(String),
+    /// Count of Edit→Bash→(Edit) cycles in the session. Measures how
+    /// often the operator tested incrementally while editing. Bucket label
+    /// e.g. "1–2 cycles".
+    EditRunCycles(String),
+    /// Count of Read calls immediately following an Edit cluster (with
+    /// only Bash calls permitted between). A proxy for context re-anchoring
+    /// after edits — higher values suggest more coherence recovery. Bucket
+    /// label e.g. "1–2".
+    CoherenceCollapse(String),
+    /// Maximum number of consecutive Edit calls without an intervening Read.
+    /// Higher = longer unsupervised edit chains. Bucket label e.g. "4+".
+    CascadeDepthMax(String),
 }
 
 impl DriverKey {
@@ -38,6 +56,10 @@ impl DriverKey {
             DriverKey::HookEvent(_) => "hook_event",
             DriverKey::Model(_) => "model",
             DriverKey::EditWithoutPriorRead(_) => "edit_pattern",
+            DriverKey::ReadEditRatio(_) => "read_ratio",
+            DriverKey::EditRunCycles(_) => "run_cycles",
+            DriverKey::CoherenceCollapse(_) => "coherence",
+            DriverKey::CascadeDepthMax(_) => "cascade_depth",
         }
     }
 
@@ -49,6 +71,10 @@ impl DriverKey {
             DriverKey::Model(m) => m.clone(),
             DriverKey::EditWithoutPriorRead(true) => "edit_without_prior_read".to_string(),
             DriverKey::EditWithoutPriorRead(false) => "read_first".to_string(),
+            DriverKey::ReadEditRatio(b) => b.clone(),
+            DriverKey::EditRunCycles(b) => b.clone(),
+            DriverKey::CoherenceCollapse(b) => b.clone(),
+            DriverKey::CascadeDepthMax(b) => b.clone(),
         }
     }
 }
@@ -84,6 +110,144 @@ pub fn edit_without_prior_read(seq: &[String]) -> Option<bool> {
         (Some(_), None) => Some(true),
         (Some(e), Some(r)) => Some(e < r),
     }
+}
+
+/// Bucket the Read/Edit ratio: `n_reads / n_edits`.
+/// Returns `None` if the session has no edits (can't classify).
+///
+/// | Bucket         | Condition        |
+/// |----------------|-----------------|
+/// | `"high ≥2×"`  | ratio ≥ 2.0      |
+/// | `"medium"`     | 0.5 ≤ ratio < 2  |
+/// | `"low <0.5×"`  | ratio < 0.5      |
+pub fn read_edit_ratio_bucket(seq: &[String]) -> Option<String> {
+    let edits = seq
+        .iter()
+        .filter(|t| EDIT_TOOLS.contains(&t.as_str()))
+        .count();
+    if edits == 0 {
+        return None;
+    }
+    let reads = seq.iter().filter(|t| t.as_str() == "Read").count();
+    let ratio = reads as f64 / edits as f64;
+    let label = if ratio >= 2.0 {
+        "high \u{2265}2\u{d7}" // ≥2×
+    } else if ratio >= 0.5 {
+        "medium 0.5\u{2013}2\u{d7}" // 0.5–2×
+    } else {
+        "low <0.5\u{d7}" // <0.5×
+    };
+    Some(label.to_string())
+}
+
+/// Bucket the count of Edit→Bash→(Edit) cycles.
+/// A cycle completes when a Bash call follows at least one Edit.
+/// Returns `None` if the session has no edits.
+///
+/// | Bucket          | Condition     |
+/// |-----------------|--------------|
+/// | `"0 cycles"`   | 0 complete    |
+/// | `"1–2 cycles"` | 1–2 complete  |
+/// | `"3+ cycles"`  | ≥ 3 complete  |
+pub fn edit_run_cycles_bucket(seq: &[String]) -> Option<String> {
+    if !seq.iter().any(|t| EDIT_TOOLS.contains(&t.as_str())) {
+        return None;
+    }
+    let mut in_edit_phase = false;
+    let mut cycles: u32 = 0;
+    for t in seq {
+        if EDIT_TOOLS.contains(&t.as_str()) {
+            in_edit_phase = true;
+        } else if t == "Bash" && in_edit_phase {
+            cycles += 1;
+            in_edit_phase = false;
+        }
+    }
+    let label = if cycles == 0 {
+        "0 cycles"
+    } else if cycles <= 2 {
+        "1\u{2013}2 cycles" // 1–2
+    } else {
+        "3+ cycles"
+    };
+    Some(label.to_string())
+}
+
+/// Bucket the count of Read calls that immediately follow an Edit cluster
+/// (Bash calls between Edit and Read are allowed — they don't reset the
+/// state). This is a proxy for how often the model re-anchors its context
+/// after making edits.
+/// Returns `None` if the session has no edits.
+///
+/// | Bucket  | Condition |
+/// |---------|-----------|
+/// | `"0"`   | 0 re-reads|
+/// | `"1–2"` | 1–2       |
+/// | `"3+"`  | ≥ 3       |
+pub fn coherence_collapse_bucket(seq: &[String]) -> Option<String> {
+    if !seq.iter().any(|t| EDIT_TOOLS.contains(&t.as_str())) {
+        return None;
+    }
+    let mut prev_was_edit = false;
+    let mut count: u32 = 0;
+    for t in seq {
+        if EDIT_TOOLS.contains(&t.as_str()) {
+            prev_was_edit = true;
+        } else if t == "Read" {
+            if prev_was_edit {
+                count += 1;
+            }
+            prev_was_edit = false;
+        } else if t != "Bash" {
+            // Bash between edit and read keeps the "after-edit" state;
+            // any other tool resets it.
+            prev_was_edit = false;
+        }
+    }
+    let label = if count == 0 {
+        "0"
+    } else if count <= 2 {
+        "1\u{2013}2"
+    } else {
+        "3+"
+    };
+    Some(label.to_string())
+}
+
+/// Bucket the maximum number of consecutive Edit calls without an
+/// intervening Read. Only Read calls reset the counter; Bash calls do not.
+/// Higher depths indicate longer unsupervised edit chains.
+/// Returns `None` if the session has no edits.
+///
+/// | Bucket  | Condition     |
+/// |---------|--------------|
+/// | `"1"`   | max depth = 1 |
+/// | `"2–3"` | 2–3           |
+/// | `"4+"`  | ≥ 4           |
+pub fn cascade_depth_bucket(seq: &[String]) -> Option<String> {
+    if !seq.iter().any(|t| EDIT_TOOLS.contains(&t.as_str())) {
+        return None;
+    }
+    let mut current: u32 = 0;
+    let mut max_depth: u32 = 0;
+    for t in seq {
+        if EDIT_TOOLS.contains(&t.as_str()) {
+            current += 1;
+            if current > max_depth {
+                max_depth = current;
+            }
+        } else if t == "Read" {
+            current = 0;
+        }
+    }
+    let label = if max_depth <= 1 {
+        "1"
+    } else if max_depth <= 3 {
+        "2\u{2013}3"
+    } else {
+        "4+"
+    };
+    Some(label.to_string())
 }
 
 /// Score a session for retention. Uses the same scorer as the main report
@@ -128,6 +292,18 @@ pub fn group_by_driver<'a>(sessions: &'a [SessionRecord]) -> Vec<DriverGroup<'a>
         }
         if let Some(flag) = edit_without_prior_read(&s.tool_sequence) {
             push(&mut buckets, DriverKey::EditWithoutPriorRead(flag), s);
+        }
+        if let Some(b) = read_edit_ratio_bucket(&s.tool_sequence) {
+            push(&mut buckets, DriverKey::ReadEditRatio(b), s);
+        }
+        if let Some(b) = edit_run_cycles_bucket(&s.tool_sequence) {
+            push(&mut buckets, DriverKey::EditRunCycles(b), s);
+        }
+        if let Some(b) = coherence_collapse_bucket(&s.tool_sequence) {
+            push(&mut buckets, DriverKey::CoherenceCollapse(b), s);
+        }
+        if let Some(b) = cascade_depth_bucket(&s.tool_sequence) {
+            push(&mut buckets, DriverKey::CascadeDepthMax(b), s);
         }
     }
 
@@ -401,6 +577,166 @@ mod tests {
             DriverKey::EditWithoutPriorRead(true).type_slug(),
             "edit_pattern"
         );
+        assert_eq!(DriverKey::ReadEditRatio("x".into()).type_slug(), "read_ratio");
+        assert_eq!(DriverKey::EditRunCycles("x".into()).type_slug(), "run_cycles");
+        assert_eq!(DriverKey::CoherenceCollapse("x".into()).type_slug(), "coherence");
+        assert_eq!(DriverKey::CascadeDepthMax("x".into()).type_slug(), "cascade_depth");
+    }
+
+    // --- read_edit_ratio_bucket ---
+
+    #[test]
+    fn read_ratio_none_when_no_edits() {
+        let seq: Vec<String> = vec!["Read".into(), "Bash".into()];
+        assert!(read_edit_ratio_bucket(&seq).is_none());
+    }
+
+    #[test]
+    fn read_ratio_high_when_reads_dominate() {
+        // 1 edit, 3 reads → ratio = 3.0 ≥ 2.0
+        let seq: Vec<String> = vec!["Read".into(), "Read".into(), "Read".into(), "Edit".into()];
+        let b = read_edit_ratio_bucket(&seq).unwrap();
+        assert!(b.contains("high"), "expected high, got: {b}");
+    }
+
+    #[test]
+    fn read_ratio_low_when_edits_dominate() {
+        // 4 edits, 1 read → ratio = 0.25 < 0.5
+        let seq: Vec<String> = vec![
+            "Edit".into(), "Edit".into(), "Edit".into(), "Edit".into(), "Read".into(),
+        ];
+        let b = read_edit_ratio_bucket(&seq).unwrap();
+        assert!(b.contains("low"), "expected low, got: {b}");
+    }
+
+    #[test]
+    fn read_ratio_medium_in_balanced_session() {
+        // 2 edits, 2 reads → ratio = 1.0
+        let seq: Vec<String> = vec!["Read".into(), "Edit".into(), "Read".into(), "Edit".into()];
+        let b = read_edit_ratio_bucket(&seq).unwrap();
+        assert!(b.contains("medium"), "expected medium, got: {b}");
+    }
+
+    // --- edit_run_cycles_bucket ---
+
+    #[test]
+    fn run_cycles_none_when_no_edits() {
+        let seq: Vec<String> = vec!["Read".into(), "Bash".into()];
+        assert!(edit_run_cycles_bucket(&seq).is_none());
+    }
+
+    #[test]
+    fn run_cycles_zero_when_no_bash_after_edit() {
+        let seq: Vec<String> = vec!["Edit".into(), "Read".into()];
+        let b = edit_run_cycles_bucket(&seq).unwrap();
+        assert!(b.contains('0'), "expected 0 cycles, got: {b}");
+    }
+
+    #[test]
+    fn run_cycles_counts_edit_then_bash() {
+        // Edit → Bash, Edit → Bash = 2 cycles
+        let seq: Vec<String> = vec![
+            "Edit".into(), "Bash".into(),
+            "Edit".into(), "Bash".into(),
+        ];
+        let b = edit_run_cycles_bucket(&seq).unwrap();
+        assert!(b.contains("1\u{2013}2"), "expected 1–2 cycles, got: {b}");
+    }
+
+    #[test]
+    fn run_cycles_three_plus() {
+        let seq: Vec<String> = vec![
+            "Edit".into(), "Bash".into(),
+            "Edit".into(), "Bash".into(),
+            "Edit".into(), "Bash".into(),
+        ];
+        let b = edit_run_cycles_bucket(&seq).unwrap();
+        assert!(b.contains("3+"), "expected 3+ cycles, got: {b}");
+    }
+
+    // --- coherence_collapse_bucket ---
+
+    #[test]
+    fn coherence_none_when_no_edits() {
+        let seq: Vec<String> = vec!["Read".into()];
+        assert!(coherence_collapse_bucket(&seq).is_none());
+    }
+
+    #[test]
+    fn coherence_zero_when_only_edits() {
+        let seq: Vec<String> = vec!["Edit".into(), "Edit".into()];
+        let b = coherence_collapse_bucket(&seq).unwrap();
+        assert_eq!(b, "0", "got: {b}");
+    }
+
+    #[test]
+    fn coherence_counts_read_after_edit() {
+        // Edit → Read = 1; Edit → Read = 2
+        let seq: Vec<String> = vec![
+            "Edit".into(), "Read".into(),
+            "Edit".into(), "Read".into(),
+        ];
+        let b = coherence_collapse_bucket(&seq).unwrap();
+        assert!(b.contains("1\u{2013}2"), "expected 1–2, got: {b}");
+    }
+
+    #[test]
+    fn coherence_bash_between_edit_and_read_still_counts() {
+        // Edit → Bash → Read: Bash doesn't reset the "after-edit" state
+        let seq: Vec<String> = vec!["Edit".into(), "Bash".into(), "Read".into()];
+        let b = coherence_collapse_bucket(&seq).unwrap();
+        assert!(b.contains("1\u{2013}2"), "got: {b}");
+    }
+
+    #[test]
+    fn coherence_consecutive_reads_count_once() {
+        // Edit → Read → Read: second Read is not after an edit
+        let seq: Vec<String> = vec!["Edit".into(), "Read".into(), "Read".into()];
+        let b = coherence_collapse_bucket(&seq).unwrap();
+        assert_eq!(b, "1\u{2013}2", "got: {b}");
+    }
+
+    // --- cascade_depth_bucket ---
+
+    #[test]
+    fn cascade_none_when_no_edits() {
+        assert!(cascade_depth_bucket(&[]).is_none());
+    }
+
+    #[test]
+    fn cascade_depth_one_for_single_edit() {
+        let seq: Vec<String> = vec!["Edit".into()];
+        let b = cascade_depth_bucket(&seq).unwrap();
+        assert_eq!(b, "1", "got: {b}");
+    }
+
+    #[test]
+    fn cascade_depth_resets_on_read() {
+        // Edit → Edit → Read → Edit: max depth = 2
+        let seq: Vec<String> = vec![
+            "Edit".into(), "Edit".into(), "Read".into(), "Edit".into(),
+        ];
+        let b = cascade_depth_bucket(&seq).unwrap();
+        assert!(b.contains("2\u{2013}3"), "expected 2–3, got: {b}");
+    }
+
+    #[test]
+    fn cascade_depth_bash_does_not_reset() {
+        // Edit → Bash → Edit → Edit: depth continues through Bash, max = 3
+        let seq: Vec<String> = vec![
+            "Edit".into(), "Bash".into(), "Edit".into(), "Edit".into(),
+        ];
+        let b = cascade_depth_bucket(&seq).unwrap();
+        assert!(b.contains("2\u{2013}3"), "expected 2–3, got: {b}");
+    }
+
+    #[test]
+    fn cascade_depth_four_plus() {
+        let seq: Vec<String> = vec![
+            "Edit".into(), "Edit".into(), "Edit".into(), "Edit".into(),
+        ];
+        let b = cascade_depth_bucket(&seq).unwrap();
+        assert_eq!(b, "4+", "got: {b}");
     }
 
     #[test]

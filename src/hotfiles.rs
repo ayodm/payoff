@@ -195,7 +195,6 @@ mod tests {
 
     // Serialise env-var-touching tests within this module to prevent
     // CLAUDE_CONFIG_DIR races with other modules' tests running in parallel.
-    static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     fn fixed_now() -> DateTime<Utc> {
         Utc.with_ymd_and_hms(2026, 1, 1, 0, 0, 0).unwrap()
@@ -342,7 +341,7 @@ mod tests {
 
     #[test]
     fn save_and_load_roundtrip() {
-        let _g = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _g = crate::paths::TEST_ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let dir = TempDir::new().unwrap();
         std::env::set_var("CLAUDE_CONFIG_DIR", dir.path());
 
@@ -372,7 +371,7 @@ mod tests {
 
     #[test]
     fn load_returns_empty_when_file_absent() {
-        let _g = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _g = crate::paths::TEST_ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let dir = TempDir::new().unwrap();
         std::env::set_var("CLAUDE_CONFIG_DIR", dir.path());
         assert!(load().is_empty());
@@ -381,7 +380,7 @@ mod tests {
 
     #[test]
     fn load_returns_empty_on_corrupt_json() {
-        let _g = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _g = crate::paths::TEST_ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let dir = TempDir::new().unwrap();
         std::env::set_var("CLAUDE_CONFIG_DIR", dir.path());
         let path = crate::paths::hotfiles_json().unwrap();

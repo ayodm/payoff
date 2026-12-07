@@ -111,6 +111,9 @@ mod tests {
 
     #[test]
     fn archives_only_old_closed_sessions() {
+        let _g = crate::paths::TEST_ENV_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let tmp = TempDir::new().unwrap();
         env::set_var("CLAUDE_CONFIG_DIR", tmp.path());
         crate::paths::ensure_dirs().unwrap();

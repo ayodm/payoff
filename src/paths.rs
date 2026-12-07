@@ -103,6 +103,10 @@ fn validate_session_id(session_id: &str) -> Result<()> {
     Ok(())
 }
 
+/// Tests that set `CLAUDE_CONFIG_DIR` share this: the environment is process-wide.
+#[cfg(test)]
+pub(crate) static TEST_ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[cfg(test)]
 mod tests {
     use super::*;

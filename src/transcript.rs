@@ -40,6 +40,7 @@ const FILE_EDIT_TOOLS: &[&str] = &["Edit", "Write", "MultiEdit", "NotebookEdit"]
 
 pub fn parse(path: &Path) -> Result<TranscriptStats> {
     let mut stats = TranscriptStats::default();
+    let mut counted: std::collections::HashSet<String> = Default::default();
     let file = File::open(path)?;
     let reader = BufReader::new(file);
     let mut files_set: std::collections::BTreeSet<String> = Default::default();
@@ -53,7 +54,12 @@ pub fn parse(path: &Path) -> Result<TranscriptStats> {
             Ok(v) => v,
             Err(_) => continue, // tolerate partial lines
         };
-        ingest_entry(&value, &mut stats, &mut files_set);
+        // One API message spans several lines that repeat its `usage`.
+        let repeat = value
+            .pointer("/message/id")
+            .and_then(Value::as_str)
+            .is_some_and(|id| value.pointer("/message/usage").is_some() && !counted.insert(id.into()));
+        ingest_entry(&value, &mut stats, &mut files_set, !repeat);
     }
 
     stats.files_modified = files_set.into_iter().collect();
@@ -64,6 +70,7 @@ fn ingest_entry(
     value: &Value,
     stats: &mut TranscriptStats,
     files_set: &mut std::collections::BTreeSet<String>,
+    count_usage: bool,
 ) {
     // Count user-role turns. Tool results carry role "user" but aren't real
     // turns — Claude Code wraps them with a `tool_use_id` field or marks
@@ -84,6 +91,7 @@ fn ingest_entry(
         .get("message")
         .and_then(|m| m.get("usage"))
         .and_then(|u| u.as_object())
+        .filter(|_| count_usage)
     {
         stats.input_tokens += as_u64(usage.get("input_tokens"));
         stats.output_tokens += as_u64(usage.get("output_tokens"));
@@ -174,6 +182,16 @@ mod tests {
         ]);
         let stats = parse(f.path()).unwrap();
         assert_eq!(stats.turn_count, 2);
+    }
+
+    #[test]
+    fn one_message_split_across_lines_counts_once() {
+        // Claude Code writes one line per content block, repeating `usage`.
+        let line = serde_json::json!({"message": {"id": "msg_1", "role": "assistant",
+            "usage": {"input_tokens": 10, "output_tokens": 5}}});
+        let f = jsonl(&[line.clone(), line]);
+        let stats = parse(f.path()).unwrap();
+        assert_eq!((stats.input_tokens, stats.output_tokens), (10, 5));
     }
 
     #[test]

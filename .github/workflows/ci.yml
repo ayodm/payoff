@@ -19,6 +19,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --verbose
       - run: cargo test --verbose
+      - run: python3 skills/payoff-health/scripts/sessions.py --selfcheck
+      - run: python3 skills/payoff-skill-eval/scripts/evals.py --selfcheck
 
   lint:
     name: lint

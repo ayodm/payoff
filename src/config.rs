@@ -3,7 +3,7 @@
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct Config {
     #[serde(default)]
     pub report: ReportConfig,
@@ -66,15 +66,6 @@ impl Default for ExcludeConfig {
                 // General build output
                 "generated".to_string(),
             ],
-        }
-    }
-}
-
-impl Default for Config {
-    fn default() -> Self {
-        Self {
-            report: ReportConfig::default(),
-            exclude: ExcludeConfig::default(),
         }
     }
 }

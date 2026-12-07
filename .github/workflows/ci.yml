@@ -17,7 +17,7 @@ jobs:
       - uses: actions/checkout@v6
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - run: cargo build --verbose
+      - run: cargo build --locked --verbose  # fails if Cargo.lock is stale, as it did for 0.2.3 to 0.2.5
       - run: cargo test --verbose
       - run: python3 skills/payoff-health/scripts/sessions.py --selfcheck
       - run: python3 skills/payoff-skill-eval/scripts/evals.py --selfcheck

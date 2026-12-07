@@ -481,12 +481,14 @@ mod tests {
         retention: f64,
         minutes: f64,
     ) -> SessionRecord {
-        let mut s = SessionRecord::default();
-        s.session_id = id.to_string();
-        s.project = Some(project.to_string());
-        s.cwd = "/no/such/path".to_string(); // forces NonGit, but render() uses last_retention
-        s.lines_added = added;
-        s.total_cost_usd = cost;
+        let mut s = SessionRecord {
+            session_id: id.to_string(),
+            project: Some(project.to_string()),
+            cwd: "/no/such/path".to_string(), // forces NonGit, but render() uses last_retention
+            lines_added: added,
+            total_cost_usd: cost,
+            ..Default::default()
+        };
         let _ = retention; // placeholder — retention is recomputed at report time
         let start = Utc.with_ymd_and_hms(2026, 6, 1, 12, 0, 0).unwrap();
         s.started_at = Some(start);

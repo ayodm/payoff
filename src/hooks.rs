@@ -62,8 +62,10 @@ fn run_inner(event: HookEvent) -> Result<()> {
 
 fn load_or_default(path: &Path, session_id: &str) -> SessionRecord {
     if !path.exists() {
-        let mut s = SessionRecord::default();
-        s.session_id = session_id.to_string();
+        let s = SessionRecord {
+            session_id: session_id.to_string(),
+            ..Default::default()
+        };
         return s;
     }
     match std::fs::read_to_string(path)
@@ -71,11 +73,10 @@ fn load_or_default(path: &Path, session_id: &str) -> SessionRecord {
         .and_then(|raw| serde_json::from_str::<SessionRecord>(&raw).ok())
     {
         Some(r) => r,
-        None => {
-            let mut s = SessionRecord::default();
-            s.session_id = session_id.to_string();
-            s
-        }
+        None => SessionRecord {
+            session_id: session_id.to_string(),
+            ..Default::default()
+        },
     }
 }
 

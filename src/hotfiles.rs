@@ -200,11 +200,12 @@ mod tests {
     }
 
     fn session(id: &str, project: Option<&str>) -> SessionRecord {
-        let mut r = SessionRecord::default();
-        r.session_id = id.to_string();
-        r.project = project.map(|s| s.to_string());
-        r.cwd = "/no/such/path".to_string();
-        r
+        SessionRecord {
+            session_id: id.to_string(),
+            project: project.map(|s| s.to_string()),
+            cwd: "/no/such/path".to_string(),
+            ..Default::default()
+        }
     }
 
     fn with_edit(mut r: SessionRecord, file: &str, edits: u32) -> SessionRecord {

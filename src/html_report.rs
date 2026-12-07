@@ -828,12 +828,14 @@ mod tests {
     use chrono::{TimeZone, Utc};
 
     fn mk(id: &str, project: &str, added: u32, cost: f64) -> SessionRecord {
-        let mut s = SessionRecord::default();
-        s.session_id = id.to_string();
-        s.project = Some(project.to_string());
-        s.cwd = "/no/such/path".to_string();
-        s.lines_added = added;
-        s.total_cost_usd = cost;
+        let mut s = SessionRecord {
+            session_id: id.to_string(),
+            project: Some(project.to_string()),
+            cwd: "/no/such/path".to_string(),
+            lines_added: added,
+            total_cost_usd: cost,
+            ..Default::default()
+        };
         let t = Utc.with_ymd_and_hms(2026, 6, 7, 12, 0, 0).unwrap();
         s.started_at = Some(t);
         s.ended_at = Some(t + chrono::Duration::minutes(5));

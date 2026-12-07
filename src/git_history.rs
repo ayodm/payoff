@@ -398,10 +398,9 @@ mod tests {
         let tree = repo.find_tree(tree_oid).unwrap();
         let sig = git2::Signature::now("t", "t@t").unwrap();
         let parent = repo.head().unwrap().peel_to_commit().unwrap();
-        let oid = repo
-            .commit(Some("HEAD"), &sig, &sig, msg, &tree, &[&parent])
-            .unwrap();
-        oid
+
+        repo.commit(Some("HEAD"), &sig, &sig, msg, &tree, &[&parent])
+            .unwrap()
     }
 
     fn mk_session(
@@ -410,11 +409,13 @@ mod tests {
         after: Oid,
         file_diffs: Vec<(&str, u32)>,
     ) -> SessionRecord {
-        let mut s = SessionRecord::default();
-        s.session_id = "t1".into();
-        s.cwd = cwd.to_string_lossy().into_owned();
-        s.git_sha_before = Some(before.to_string());
-        s.git_sha_after = Some(after.to_string());
+        let mut s = SessionRecord {
+            session_id: "t1".into(),
+            cwd: cwd.to_string_lossy().into_owned(),
+            git_sha_before: Some(before.to_string()),
+            git_sha_after: Some(after.to_string()),
+            ..Default::default()
+        };
         for (p, added) in file_diffs {
             s.file_diffs.insert(
                 p.to_string(),
@@ -430,9 +431,11 @@ mod tests {
     #[test]
     fn nongit_dir_is_unmeasurable() {
         let dir = TempDir::new().unwrap();
-        let mut s = SessionRecord::default();
-        s.cwd = dir.path().to_string_lossy().into_owned();
-        s.git_sha_after = Some("abc123".into());
+        let s = SessionRecord {
+            cwd: dir.path().to_string_lossy().into_owned(),
+            git_sha_after: Some("abc123".into()),
+            ..Default::default()
+        };
         let outcome = score(&s).unwrap();
         assert!(matches!(outcome, RetentionOutcome::NonGit));
     }

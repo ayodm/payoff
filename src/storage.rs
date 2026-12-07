@@ -99,11 +99,13 @@ mod tests {
     use tempfile::TempDir;
 
     fn write_session(dir: &std::path::Path, id: &str, ended_at: DateTime<Utc>) {
-        let mut s = SessionRecord::default();
-        s.session_id = id.to_string();
-        s.cwd = "/whatever".to_string();
-        s.started_at = Some(ended_at - Duration::minutes(5));
-        s.ended_at = Some(ended_at);
+        let s = SessionRecord {
+            session_id: id.to_string(),
+            cwd: "/whatever".to_string(),
+            started_at: Some(ended_at - Duration::minutes(5)),
+            ended_at: Some(ended_at),
+            ..Default::default()
+        };
         let path = dir.join(format!("{id}.json"));
         let raw = serde_json::to_string(&s).unwrap();
         std::fs::write(&path, raw).unwrap();

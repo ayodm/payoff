@@ -390,25 +390,31 @@ mod tests {
 
     #[test]
     fn cache_hit_ratio_all_cache_is_one() {
-        let mut s = SessionRecord::default();
-        s.cache_read_tokens = 1000;
+        let s = SessionRecord {
+            cache_read_tokens: 1000,
+            ..Default::default()
+        };
         // No input or cache_creation tokens — fully warm.
         assert_eq!(s.cache_hit_ratio(), Some(1.0));
     }
 
     #[test]
     fn cache_hit_ratio_no_cache_is_zero() {
-        let mut s = SessionRecord::default();
-        s.input_tokens = 500;
+        let s = SessionRecord {
+            input_tokens: 500,
+            ..Default::default()
+        };
         assert_eq!(s.cache_hit_ratio(), Some(0.0));
     }
 
     #[test]
     fn cache_hit_ratio_mixed_inputs() {
-        let mut s = SessionRecord::default();
-        s.cache_read_tokens = 750;
-        s.cache_creation_tokens = 100;
-        s.input_tokens = 150;
+        let s = SessionRecord {
+            cache_read_tokens: 750,
+            cache_creation_tokens: 100,
+            input_tokens: 150,
+            ..Default::default()
+        };
         // 750 / (750 + 100 + 150) = 750 / 1000 = 0.75
         let r = s.cache_hit_ratio().unwrap();
         assert!((r - 0.75).abs() < 1e-9, "got {r}");
@@ -417,8 +423,10 @@ mod tests {
     #[test]
     fn cache_creation_alone_does_not_count_as_hit() {
         // Cache creation is the cost of warming — it's not a hit.
-        let mut s = SessionRecord::default();
-        s.cache_creation_tokens = 1000;
+        let s = SessionRecord {
+            cache_creation_tokens: 1000,
+            ..Default::default()
+        };
         assert_eq!(s.cache_hit_ratio(), Some(0.0));
     }
 

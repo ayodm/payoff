@@ -259,10 +259,18 @@ mod tests {
     #[test]
     fn tolerates_malformed_lines() {
         let mut f = NamedTempFile::new().unwrap();
-        writeln!(f, "{}", r#"{"message": {"role": "user", "content": []}}"#).unwrap();
+        writeln!(
+            f,
+            "{{\"message\": {{\"role\": \"user\", \"content\": []}}}}"
+        )
+        .unwrap();
         writeln!(f, "this is not json").unwrap();
-        writeln!(f, "").unwrap();
-        writeln!(f, "{}", r#"{"message": {"role": "user", "content": []}}"#).unwrap();
+        writeln!(f).unwrap();
+        writeln!(
+            f,
+            "{{\"message\": {{\"role\": \"user\", \"content\": []}}}}"
+        )
+        .unwrap();
         let stats = parse(f.path()).unwrap();
         assert_eq!(stats.turn_count, 2);
     }

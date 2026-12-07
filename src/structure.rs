@@ -348,10 +348,11 @@ mod tests {
     use std::collections::BTreeMap;
 
     fn session_with_changes(dc: DirChanges) -> SessionRecord {
-        let mut s = SessionRecord::default();
-        s.cwd = "/no/such/path".to_string();
-        s.dir_changes = dc;
-        s
+        SessionRecord {
+            cwd: "/no/such/path".to_string(),
+            dir_changes: dc,
+            ..Default::default()
+        }
     }
 
     fn dc_with_move(from: &str, to: &str) -> DirChanges {

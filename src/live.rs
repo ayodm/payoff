@@ -141,8 +141,18 @@ fn print_live(record: &SessionRecord, stats: Option<&TranscriptStats>, hotfiles:
         files.sort_by(|a, b| b.1.cmp(a.1).then(a.0.cmp(b.0)));
         for (file, &edits) in &files {
             let short = strip_prefix(file, record.project.as_deref());
-            let warn = if edits >= 5 { "  ⚠ high edit count" } else { "" };
-            println!("  {:<45} {} edit{}{}", short, edits, if edits == 1 { "" } else { "s" }, warn);
+            let warn = if edits >= 5 {
+                "  ⚠ high edit count"
+            } else {
+                ""
+            };
+            println!(
+                "  {:<45} {} edit{}{}",
+                short,
+                edits,
+                if edits == 1 { "" } else { "s" },
+                warn
+            );
         }
     }
 
@@ -154,19 +164,35 @@ fn print_live(record: &SessionRecord, stats: Option<&TranscriptStats>, hotfiles:
     if !seq.is_empty() {
         println!("\nTool pattern:");
         if let Some(bucket) = crate::correlate::read_edit_ratio_bucket(seq) {
-            let flag = if bucket.starts_with("low") { "  ← edits outpacing reads" } else { "" };
+            let flag = if bucket.starts_with("low") {
+                "  ← edits outpacing reads"
+            } else {
+                ""
+            };
             println!("  Read/Edit ratio:  {bucket}{flag}");
         }
         if let Some(bucket) = crate::correlate::edit_run_cycles_bucket(seq) {
-            let flag = if bucket.starts_with("3+") { "  ← frequent iterate cycles" } else { "" };
+            let flag = if bucket.starts_with("3+") {
+                "  ← frequent iterate cycles"
+            } else {
+                ""
+            };
             println!("  Edit→run cycles:  {bucket}{flag}");
         }
         if let Some(bucket) = crate::correlate::coherence_collapse_bucket(seq) {
-            let flag = if bucket == "3+" { "  ← frequent context re-anchoring" } else { "" };
+            let flag = if bucket == "3+" {
+                "  ← frequent context re-anchoring"
+            } else {
+                ""
+            };
             println!("  Coherence reads:  {bucket}{flag}");
         }
         if let Some(bucket) = crate::correlate::cascade_depth_bucket(seq) {
-            let flag = if bucket == "4+" { "  ← long unsupervised edit chains" } else { "" };
+            let flag = if bucket == "4+" {
+                "  ← long unsupervised edit chains"
+            } else {
+                ""
+            };
             println!("  Cascade depth:    {bucket}{flag}");
         }
         if crate::correlate::edit_without_prior_read(seq) == Some(true) {
@@ -175,7 +201,9 @@ fn print_live(record: &SessionRecord, stats: Option<&TranscriptStats>, hotfiles:
     }
 
     // ── Cost / token summary ─────────────────────────────────────────────────
-    let cost = stats.map(|s| s.total_cost_usd).unwrap_or(record.total_cost_usd);
+    let cost = stats
+        .map(|s| s.total_cost_usd)
+        .unwrap_or(record.total_cost_usd);
     let tool_calls: u32 = stats
         .map(|s| s.tool_calls.values().sum())
         .unwrap_or_else(|| record.tool_calls.values().sum());
@@ -197,7 +225,12 @@ fn print_live(record: &SessionRecord, stats: Option<&TranscriptStats>, hotfiles:
     if touched.len() > 1 {
         println!("\nDirectories touched:");
         for (dir, edits) in &touched {
-            println!("  {:<45} {} edit{}", dir, edits, if *edits == 1 { "" } else { "s" });
+            println!(
+                "  {:<45} {} edit{}",
+                dir,
+                edits,
+                if *edits == 1 { "" } else { "s" }
+            );
         }
     }
     if !record.dir_changes.is_empty() {
@@ -246,7 +279,11 @@ fn format_hotfile_entry(e: &HotFileEntry) -> String {
         Some(r) => format!("avg {:.0}% retention", r * 100.0),
         None => "no retention data".to_string(),
     };
-    let sessions = format!("{} session{}", e.sessions_seen, if e.sessions_seen == 1 { "" } else { "s" });
+    let sessions = format!(
+        "{} session{}",
+        e.sessions_seen,
+        if e.sessions_seen == 1 { "" } else { "s" }
+    );
     let severity = match &e.last_severity {
         Some(s) => format!("  · last: {:?}", s),
         None => String::new(),

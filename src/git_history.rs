@@ -211,10 +211,7 @@ pub fn score_per_file(session: &SessionRecord) -> Result<BTreeMap<String, f64>> 
 /// Walk (transcript edits ∪ git diff files) and surface ranked WastePinpoints.
 /// This is the pinpoint-waste signal the operator wants in the report.
 pub fn pinpoint_waste(session: &SessionRecord) -> Result<Vec<WastePinpoint>> {
-    let exclude = crate::config::load()
-        .unwrap_or_default()
-        .exclude
-        .paths;
+    let exclude = crate::config::load().unwrap_or_default().exclude.paths;
 
     let per_file_retention = score_per_file(session)?;
     let workdir = repo_workdir(&session.cwd);
@@ -308,10 +305,7 @@ pub fn diff_files(
     sha_before: &str,
     sha_after: &str,
 ) -> Result<BTreeMap<String, FileDiff>> {
-    let exclude = crate::config::load()
-        .unwrap_or_default()
-        .exclude
-        .paths;
+    let exclude = crate::config::load().unwrap_or_default().exclude.paths;
 
     let before_oid = Oid::from_str(sha_before)?;
     let after_oid = Oid::from_str(sha_after)?;
@@ -555,9 +549,18 @@ mod tests {
 
     #[test]
     fn excluded_by_exact_component() {
-        assert!(is_excluded("node_modules/lodash/index.js", &pats(&["node_modules"])));
-        assert!(is_excluded("vendor/github.com/pkg/foo.go", &pats(&["vendor"])));
-        assert!(is_excluded("ios/Pods/Alamofire/source.swift", &pats(&["Pods"])));
+        assert!(is_excluded(
+            "node_modules/lodash/index.js",
+            &pats(&["node_modules"])
+        ));
+        assert!(is_excluded(
+            "vendor/github.com/pkg/foo.go",
+            &pats(&["vendor"])
+        ));
+        assert!(is_excluded(
+            "ios/Pods/Alamofire/source.swift",
+            &pats(&["Pods"])
+        ));
     }
 
     #[test]
@@ -569,8 +572,14 @@ mod tests {
 
     #[test]
     fn dot_prefix_pattern_matches_anywhere() {
-        assert!(is_excluded("android/.gradle/wrapper/gradle.jar", &pats(&[".gradle"])));
-        assert!(is_excluded("flutter/.dart_tool/pkg.json", &pats(&[".dart_tool"])));
+        assert!(is_excluded(
+            "android/.gradle/wrapper/gradle.jar",
+            &pats(&[".gradle"])
+        ));
+        assert!(is_excluded(
+            "flutter/.dart_tool/pkg.json",
+            &pats(&[".dart_tool"])
+        ));
     }
 
     #[test]
@@ -578,7 +587,10 @@ mod tests {
         let defaults = crate::config::ExcludeConfig::default().paths;
         assert!(!is_excluded("src/main.rs", &defaults));
         assert!(!is_excluded("lib/app/home_screen.dart", &defaults));
-        assert!(!is_excluded("app/controllers/user_controller.rb", &defaults));
+        assert!(!is_excluded(
+            "app/controllers/user_controller.rb",
+            &defaults
+        ));
         assert!(!is_excluded("src/views/index.html", &defaults));
     }
 

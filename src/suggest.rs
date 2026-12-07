@@ -147,7 +147,11 @@ fn aggregate_pinpoints(sessions: &[SessionRecord]) -> Vec<FileEntry> {
     entries
 }
 
-pub fn render_suggestions(since: &str, entries: &[FileEntry], sessions: &[SessionRecord]) -> String {
+pub fn render_suggestions(
+    since: &str,
+    entries: &[FileEntry],
+    sessions: &[SessionRecord],
+) -> String {
     let mut out = String::new();
     out.push_str(&format!(
         "# payoff suggest — top waste patterns (last {since})\n"
@@ -238,7 +242,12 @@ fn render_rule(rule: &Rule, file: &str, filename: &str) -> String {
 mod tests {
     use super::*;
 
-    fn make_entry(retention: f64, edits: u32, edit_read_ratio: f64, n_sessions: usize) -> FileEntry {
+    fn make_entry(
+        retention: f64,
+        edits: u32,
+        edit_read_ratio: f64,
+        n_sessions: usize,
+    ) -> FileEntry {
         FileEntry {
             file: "src/foo.rs".to_string(),
             points: (0..n_sessions)
@@ -255,7 +264,11 @@ mod tests {
     #[test]
     fn waste_score_is_edits_times_loss() {
         let e = make_entry(0.2, 5, 1.0, 2);
-        assert!((e.waste_score() - 4.0).abs() < 1e-6, "got {}", e.waste_score());
+        assert!(
+            (e.waste_score() - 4.0).abs() < 1e-6,
+            "got {}",
+            e.waste_score()
+        );
     }
 
     #[test]

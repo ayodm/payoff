@@ -62,8 +62,7 @@ pub fn save(index: &HotFileIndex) -> Result<()> {
     }
     let serialized = serde_json::to_string(index)?;
     let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, &serialized)
-        .with_context(|| format!("writing {}", tmp.display()))?;
+    std::fs::write(&tmp, &serialized).with_context(|| format!("writing {}", tmp.display()))?;
     std::fs::rename(&tmp, &path)
         .with_context(|| format!("renaming {} -> {}", tmp.display(), path.display()))?;
     Ok(())
@@ -216,7 +215,10 @@ mod tests {
     fn with_diff(mut r: SessionRecord, file: &str, lines_added: u32) -> SessionRecord {
         r.file_diffs.insert(
             file.to_string(),
-            FileDiff { lines_added, lines_removed: 0 },
+            FileDiff {
+                lines_added,
+                lines_removed: 0,
+            },
         );
         r
     }
@@ -265,10 +267,22 @@ mod tests {
         let mut ret = BTreeMap::new();
 
         ret.insert("f.rs".to_string(), 0.8);
-        update_index(&mut idx, &with_edit(session("s1", Some("p")), "f.rs", 1), &ret, None, fixed_now());
+        update_index(
+            &mut idx,
+            &with_edit(session("s1", Some("p")), "f.rs", 1),
+            &ret,
+            None,
+            fixed_now(),
+        );
 
         ret.insert("f.rs".to_string(), 0.4);
-        update_index(&mut idx, &with_edit(session("s2", Some("p")), "f.rs", 1), &ret, None, fixed_now());
+        update_index(
+            &mut idx,
+            &with_edit(session("s2", Some("p")), "f.rs", 1),
+            &ret,
+            None,
+            fixed_now(),
+        );
 
         let avg = idx["p"]["f.rs"].avg_retention.unwrap();
         assert!((avg - 0.6).abs() < 1e-9, "got {avg}");
@@ -283,7 +297,10 @@ mod tests {
         ret.insert("f.rs".to_string(), 0.0);
         update_index(&mut idx, &r, &ret, None, fixed_now());
 
-        assert_eq!(idx["p"]["f.rs"].last_severity, Some(PinpointSeverity::Severe));
+        assert_eq!(
+            idx["p"]["f.rs"].last_severity,
+            Some(PinpointSeverity::Severe)
+        );
     }
 
     #[test]
@@ -313,13 +330,7 @@ mod tests {
         r.per_file_edits.insert("/repo/src/main.rs".to_string(), 1);
         let mut ret = BTreeMap::new();
         ret.insert("src/main.rs".to_string(), 0.9);
-        update_index(
-            &mut idx,
-            &r,
-            &ret,
-            Some(Path::new("/repo")),
-            fixed_now(),
-        );
+        update_index(&mut idx, &r, &ret, Some(Path::new("/repo")), fixed_now());
 
         // Key stored under normalised path, retention correctly matched.
         let entry = &idx["p"]["src/main.rs"];
@@ -341,7 +352,9 @@ mod tests {
 
     #[test]
     fn save_and_load_roundtrip() {
-        let _g = crate::paths::TEST_ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _g = crate::paths::TEST_ENV_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let dir = TempDir::new().unwrap();
         std::env::set_var("CLAUDE_CONFIG_DIR", dir.path());
 
@@ -371,7 +384,9 @@ mod tests {
 
     #[test]
     fn load_returns_empty_when_file_absent() {
-        let _g = crate::paths::TEST_ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _g = crate::paths::TEST_ENV_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let dir = TempDir::new().unwrap();
         std::env::set_var("CLAUDE_CONFIG_DIR", dir.path());
         assert!(load().is_empty());
@@ -380,7 +395,9 @@ mod tests {
 
     #[test]
     fn load_returns_empty_on_corrupt_json() {
-        let _g = crate::paths::TEST_ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _g = crate::paths::TEST_ENV_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let dir = TempDir::new().unwrap();
         std::env::set_var("CLAUDE_CONFIG_DIR", dir.path());
         let path = crate::paths::hotfiles_json().unwrap();

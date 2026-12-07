@@ -128,9 +128,7 @@ pub fn run() -> Result<()> {
                 no_open,
             )
         }
-        Command::Suggest { since, project } => {
-            crate::suggest::run(&since, project.as_deref())
-        }
+        Command::Suggest { since, project } => crate::suggest::run(&since, project.as_deref()),
         Command::Serve { port } => crate::serve::run(port),
         Command::Uninstall => crate::install::uninstall(),
         Command::Archive => {

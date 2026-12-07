@@ -58,7 +58,9 @@ pub fn parse(path: &Path) -> Result<TranscriptStats> {
         let repeat = value
             .pointer("/message/id")
             .and_then(Value::as_str)
-            .is_some_and(|id| value.pointer("/message/usage").is_some() && !counted.insert(id.into()));
+            .is_some_and(|id| {
+                value.pointer("/message/usage").is_some() && !counted.insert(id.into())
+            });
         ingest_entry(&value, &mut stats, &mut files_set, !repeat);
     }
 

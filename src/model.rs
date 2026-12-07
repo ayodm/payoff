@@ -32,8 +32,7 @@ impl DirChanges {
     }
 
     pub fn reorg_fraction(&self) -> Option<f64> {
-        let reorg =
-            self.dirs_added.len() + self.dirs_removed.len() + self.files_moved.len();
+        let reorg = self.dirs_added.len() + self.dirs_removed.len() + self.files_moved.len();
         let plain = self.files_added as usize + self.files_deleted as usize;
         let total = reorg + plain;
         if total == 0 {

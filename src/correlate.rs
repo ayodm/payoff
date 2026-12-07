@@ -29,7 +29,6 @@ pub enum DriverKey {
     EditWithoutPriorRead(bool),
 
     // --- Tool-sequence pattern drivers (mined from tool_sequence) ---
-
     /// Ratio of Read calls to Edit calls. Bucket label e.g. "high ≥2×".
     /// `None` sessions (no edits) are skipped.
     ReadEditRatio(String),
@@ -577,10 +576,22 @@ mod tests {
             DriverKey::EditWithoutPriorRead(true).type_slug(),
             "edit_pattern"
         );
-        assert_eq!(DriverKey::ReadEditRatio("x".into()).type_slug(), "read_ratio");
-        assert_eq!(DriverKey::EditRunCycles("x".into()).type_slug(), "run_cycles");
-        assert_eq!(DriverKey::CoherenceCollapse("x".into()).type_slug(), "coherence");
-        assert_eq!(DriverKey::CascadeDepthMax("x".into()).type_slug(), "cascade_depth");
+        assert_eq!(
+            DriverKey::ReadEditRatio("x".into()).type_slug(),
+            "read_ratio"
+        );
+        assert_eq!(
+            DriverKey::EditRunCycles("x".into()).type_slug(),
+            "run_cycles"
+        );
+        assert_eq!(
+            DriverKey::CoherenceCollapse("x".into()).type_slug(),
+            "coherence"
+        );
+        assert_eq!(
+            DriverKey::CascadeDepthMax("x".into()).type_slug(),
+            "cascade_depth"
+        );
     }
 
     // --- read_edit_ratio_bucket ---
@@ -603,7 +614,11 @@ mod tests {
     fn read_ratio_low_when_edits_dominate() {
         // 4 edits, 1 read → ratio = 0.25 < 0.5
         let seq: Vec<String> = vec![
-            "Edit".into(), "Edit".into(), "Edit".into(), "Edit".into(), "Read".into(),
+            "Edit".into(),
+            "Edit".into(),
+            "Edit".into(),
+            "Edit".into(),
+            "Read".into(),
         ];
         let b = read_edit_ratio_bucket(&seq).unwrap();
         assert!(b.contains("low"), "expected low, got: {b}");
@@ -635,10 +650,7 @@ mod tests {
     #[test]
     fn run_cycles_counts_edit_then_bash() {
         // Edit → Bash, Edit → Bash = 2 cycles
-        let seq: Vec<String> = vec![
-            "Edit".into(), "Bash".into(),
-            "Edit".into(), "Bash".into(),
-        ];
+        let seq: Vec<String> = vec!["Edit".into(), "Bash".into(), "Edit".into(), "Bash".into()];
         let b = edit_run_cycles_bucket(&seq).unwrap();
         assert!(b.contains("1\u{2013}2"), "expected 1–2 cycles, got: {b}");
     }
@@ -646,9 +658,12 @@ mod tests {
     #[test]
     fn run_cycles_three_plus() {
         let seq: Vec<String> = vec![
-            "Edit".into(), "Bash".into(),
-            "Edit".into(), "Bash".into(),
-            "Edit".into(), "Bash".into(),
+            "Edit".into(),
+            "Bash".into(),
+            "Edit".into(),
+            "Bash".into(),
+            "Edit".into(),
+            "Bash".into(),
         ];
         let b = edit_run_cycles_bucket(&seq).unwrap();
         assert!(b.contains("3+"), "expected 3+ cycles, got: {b}");
@@ -672,10 +687,7 @@ mod tests {
     #[test]
     fn coherence_counts_read_after_edit() {
         // Edit → Read = 1; Edit → Read = 2
-        let seq: Vec<String> = vec![
-            "Edit".into(), "Read".into(),
-            "Edit".into(), "Read".into(),
-        ];
+        let seq: Vec<String> = vec!["Edit".into(), "Read".into(), "Edit".into(), "Read".into()];
         let b = coherence_collapse_bucket(&seq).unwrap();
         assert!(b.contains("1\u{2013}2"), "expected 1–2, got: {b}");
     }
@@ -713,9 +725,7 @@ mod tests {
     #[test]
     fn cascade_depth_resets_on_read() {
         // Edit → Edit → Read → Edit: max depth = 2
-        let seq: Vec<String> = vec![
-            "Edit".into(), "Edit".into(), "Read".into(), "Edit".into(),
-        ];
+        let seq: Vec<String> = vec!["Edit".into(), "Edit".into(), "Read".into(), "Edit".into()];
         let b = cascade_depth_bucket(&seq).unwrap();
         assert!(b.contains("2\u{2013}3"), "expected 2–3, got: {b}");
     }
@@ -723,18 +733,14 @@ mod tests {
     #[test]
     fn cascade_depth_bash_does_not_reset() {
         // Edit → Bash → Edit → Edit: depth continues through Bash, max = 3
-        let seq: Vec<String> = vec![
-            "Edit".into(), "Bash".into(), "Edit".into(), "Edit".into(),
-        ];
+        let seq: Vec<String> = vec!["Edit".into(), "Bash".into(), "Edit".into(), "Edit".into()];
         let b = cascade_depth_bucket(&seq).unwrap();
         assert!(b.contains("2\u{2013}3"), "expected 2–3, got: {b}");
     }
 
     #[test]
     fn cascade_depth_four_plus() {
-        let seq: Vec<String> = vec![
-            "Edit".into(), "Edit".into(), "Edit".into(), "Edit".into(),
-        ];
+        let seq: Vec<String> = vec!["Edit".into(), "Edit".into(), "Edit".into(), "Edit".into()];
         let b = cascade_depth_bucket(&seq).unwrap();
         assert_eq!(b, "4+", "got: {b}");
     }

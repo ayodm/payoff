@@ -7,7 +7,9 @@
 
 use crate::model::{DirChanges, FileMove, SessionRecord};
 use anyhow::Result;
-use git2::{Delta, DiffFindOptions, DiffOptions, ObjectType, Oid, Repository, TreeWalkMode, TreeWalkResult};
+use git2::{
+    Delta, DiffFindOptions, DiffOptions, ObjectType, Oid, Repository, TreeWalkMode, TreeWalkResult,
+};
 use std::collections::BTreeSet;
 use std::path::Path;
 
@@ -68,7 +70,8 @@ pub fn evolution_summary(
         }
     }
 
-    let mut hot_dirs: Vec<(String, usize)> = dir_churn.into_iter().filter(|(_, n)| *n > 1).collect();
+    let mut hot_dirs: Vec<(String, usize)> =
+        dir_churn.into_iter().filter(|(_, n)| *n > 1).collect();
     hot_dirs.sort_by(|a, b| b.1.cmp(&a.1));
     hot_dirs.truncate(10);
 
@@ -88,15 +91,8 @@ pub fn evolution_summary(
 /// Uses rename-detection (50% similarity threshold) to distinguish file moves
 /// from unrelated delete+add pairs. Excluded paths (from config) are filtered
 /// out so generated-file churn doesn't pollute the structural signal.
-pub fn diff_structure(
-    repo: &Repository,
-    sha_before: &str,
-    sha_after: &str,
-) -> Result<DirChanges> {
-    let exclude = crate::config::load()
-        .unwrap_or_default()
-        .exclude
-        .paths;
+pub fn diff_structure(repo: &Repository, sha_before: &str, sha_after: &str) -> Result<DirChanges> {
+    let exclude = crate::config::load().unwrap_or_default().exclude.paths;
 
     let before_oid = Oid::from_str(sha_before)?;
     let after_oid = Oid::from_str(sha_after)?;
@@ -119,7 +115,10 @@ pub fn diff_structure(
         repo.diff_tree_to_tree(Some(&before_tree), Some(&after_tree), Some(&mut opts))?;
 
     let mut find_opts = DiffFindOptions::new();
-    find_opts.renames(true).renames_from_rewrites(true).copies(false);
+    find_opts
+        .renames(true)
+        .renames_from_rewrites(true)
+        .copies(false);
     diff.find_similar(Some(&mut find_opts))?;
 
     let mut files_moved: Vec<FileMove> = Vec::new();
@@ -227,15 +226,18 @@ pub enum StructuralRule {
 impl StructuralRule {
     pub fn claude_md_text(&self) -> &'static str {
         match self {
-            StructuralRule::AvoidFileMoves =>
+            StructuralRule::AvoidFileMoves => {
                 "- Do not move or rename files unless the user explicitly requests it; \
-                 previous reorganisations were reverted.",
-            StructuralRule::AvoidPrematureDirs =>
+                 previous reorganisations were reverted."
+            }
+            StructuralRule::AvoidPrematureDirs => {
                 "- Do not create new top-level directories speculatively; \
-                 premature directory creation was repeatedly undone.",
-            StructuralRule::StabiliseBeforeEditing =>
+                 premature directory creation was repeatedly undone."
+            }
+            StructuralRule::StabiliseBeforeEditing => {
                 "- Agree on the final file structure before making edits; \
-                 structural churn has been the primary source of waste in this project.",
+                 structural churn has been the primary source of waste in this project."
+            }
         }
     }
 }
@@ -289,7 +291,9 @@ pub fn suggest_rules(sessions: &[SessionRecord]) -> Vec<StructuralRule> {
 
 /// Derive which directories are being touched in the current session from
 /// the transcript's `per_file_edits` paths. No git I/O required.
-pub fn touched_dirs_from_edits(per_file_edits: &std::collections::BTreeMap<String, u32>) -> Vec<(String, u32)> {
+pub fn touched_dirs_from_edits(
+    per_file_edits: &std::collections::BTreeMap<String, u32>,
+) -> Vec<(String, u32)> {
     let mut dir_edits: std::collections::BTreeMap<String, u32> = Default::default();
     for (file, &count) in per_file_edits {
         let parent = Path::new(file)
@@ -308,13 +312,25 @@ pub fn touched_dirs_from_edits(per_file_edits: &std::collections::BTreeMap<Strin
 pub fn one_line_summary(dc: &DirChanges) -> String {
     let mut parts = Vec::new();
     if !dc.dirs_added.is_empty() {
-        parts.push(format!("{} dir{} added", dc.dirs_added.len(), if dc.dirs_added.len() == 1 { "" } else { "s" }));
+        parts.push(format!(
+            "{} dir{} added",
+            dc.dirs_added.len(),
+            if dc.dirs_added.len() == 1 { "" } else { "s" }
+        ));
     }
     if !dc.dirs_removed.is_empty() {
-        parts.push(format!("{} dir{} removed", dc.dirs_removed.len(), if dc.dirs_removed.len() == 1 { "" } else { "s" }));
+        parts.push(format!(
+            "{} dir{} removed",
+            dc.dirs_removed.len(),
+            if dc.dirs_removed.len() == 1 { "" } else { "s" }
+        ));
     }
     if !dc.files_moved.is_empty() {
-        parts.push(format!("{} file{} moved", dc.files_moved.len(), if dc.files_moved.len() == 1 { "" } else { "s" }));
+        parts.push(format!(
+            "{} file{} moved",
+            dc.files_moved.len(),
+            if dc.files_moved.len() == 1 { "" } else { "s" }
+        ));
     }
     if parts.is_empty() {
         format!("{} added / {} deleted", dc.files_added, dc.files_deleted)
@@ -340,7 +356,10 @@ mod tests {
 
     fn dc_with_move(from: &str, to: &str) -> DirChanges {
         DirChanges {
-            files_moved: vec![FileMove { from: from.to_string(), to: to.to_string() }],
+            files_moved: vec![FileMove {
+                from: from.to_string(),
+                to: to.to_string(),
+            }],
             ..Default::default()
         }
     }
@@ -367,7 +386,11 @@ mod tests {
 
     #[test]
     fn reorg_fraction_all_plain() {
-        let dc = DirChanges { files_added: 4, files_deleted: 1, ..Default::default() };
+        let dc = DirChanges {
+            files_added: 4,
+            files_deleted: 1,
+            ..Default::default()
+        };
         let f = dc.reorg_fraction().unwrap();
         assert!((f - 0.0).abs() < 1e-9, "got {f}");
     }
@@ -395,7 +418,11 @@ mod tests {
 
     #[test]
     fn one_line_summary_plain_files() {
-        let dc = DirChanges { files_added: 3, files_deleted: 1, ..Default::default() };
+        let dc = DirChanges {
+            files_added: 3,
+            files_deleted: 1,
+            ..Default::default()
+        };
         assert_eq!(one_line_summary(&dc), "3 added / 1 deleted");
     }
 

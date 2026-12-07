@@ -1,6 +1,6 @@
 ---
 name: payoff-skill-eval
-description: Use when asked to test whether an agent skill works: does it change the answer compared with no skill, and does its description trigger on the right tasks and stay quiet on others. Runs golden tasks and spends tokens.
+description: "Use when asked to test whether an agent skill works: does it change the answer compared with no skill, and does its description trigger on the right tasks and stay quiet on others. Runs golden tasks and spends tokens."
 ---
 
 # payoff-skill-eval

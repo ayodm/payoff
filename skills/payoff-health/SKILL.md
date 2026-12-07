@@ -1,6 +1,6 @@
 ---
 name: payoff-health
-description: Use when asked whether AI coding sessions are getting better or worse at rework and context use: context size, compactions, repeat reads, files edited over and over, failed tool calls, or how often tests were run. Reads local transcripts and prints counts only. For which changes survived in git use payoff-report.
+description: "Use when asked whether AI coding sessions are getting better or worse at rework and context use: context size, compactions, repeat reads, files edited over and over, failed tool calls, or how often tests were run. Reads local transcripts and prints counts only. For which changes survived in git use payoff-report."
 ---
 
 # payoff-health

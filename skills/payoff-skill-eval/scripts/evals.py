@@ -78,7 +78,10 @@ def main():
     skills = sorted(p.parent for p in kit.glob("skills/*/SKILL.md"))
     def line(s):
         m = re.search(r"^description:\s*(.*)$", (s / "SKILL.md").read_text(), re.M)
-        return f"- {s.name}: {m.group(1) if m else ''}"
+        desc = m.group(1).strip() if m else ""
+        if desc.startswith('"'):
+            desc = json.loads(desc)
+        return f"- {s.name}: {desc}"
     index = "\n".join(map(line, skills))
     if not any(s.glob("golden/*.json") for s in skills):
         sys.exit(f"no skills/*/golden/*.json under {kit}")

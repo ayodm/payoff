@@ -1,6 +1,6 @@
 ---
 name: payoff-waste-triage
-description: Use when the user wants to REDUCE wasted time, not just read a report — "where am I wasting time and how do I fix it?", "why does Claude keep churning this file?", "help me stop the expensive-waste sessions", "diagnose my low retention". Goes beyond explaining the report: reads the wasted-file transcripts, finds the prompts that produced reverted diffs, and proposes concrete prompt / CLAUDE.md fixes.
+description: "Use when the user wants to REDUCE wasted time, not just read a report — \"where am I wasting time and how do I fix it?\", \"why does Claude keep churning this file?\", \"help me stop the expensive-waste sessions\", \"diagnose my low retention\". Goes beyond explaining the report: reads the wasted-file transcripts, finds the prompts that produced reverted diffs, and proposes concrete prompt / CLAUDE.md fixes."
 ---
 
 # payoff-waste-triage
